@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-test("Better Auth RC exposes the Simulant session, OAuth and passkey APIs", async () => {
+test("Better Auth 1.7.16 exposes the Simulant session, OAuth and passkey APIs", async () => {
   process.env.SIMULANT_AUTH_DB_URL = "file:/tmp/simulant-auth-rc-test.db";
   process.env.SIMULANT_AUTH_DB_TOKEN = "test-token";
   process.env.BETTER_AUTH_SECRET = "test-only-secret-at-least-32-characters";

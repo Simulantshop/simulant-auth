@@ -207,6 +207,8 @@ export const invitation = sqliteTable(
 );
 
 export const jwks = sqliteTable("jwks", {
+  alg: text("alg"),
+  crv: text("crv"),
   id: text("id").primaryKey(),
   publicKey: text("public_key").notNull(),
   privateKey: text("private_key").notNull(),
@@ -215,6 +217,14 @@ export const jwks = sqliteTable("jwks", {
 });
 
 export const oauthClient = sqliteTable("oauth_client", {
+  clientDiscoveryId: text("client_discovery_id"),
+  clientCredentialsScopes: text("client_credentials_scopes", { mode: "json" }).default([]),
+  backchannelLogoutUri: text("backchannel_logout_uri"),
+  backchannelLogoutSessionRequired: integer("backchannel_logout_session_required", { mode: "boolean" }),
+  applicationType: text("application_type").default("web"),
+  jwks: text("jwks"),
+  jwksUri: text("jwks_uri"),
+  dpopBoundAccessTokens: integer("dpop_bound_access_tokens", { mode: "boolean" }).default(false),
   id: text("id").primaryKey(),
   clientId: text("client_id").notNull().unique(),
   clientSecret: text("client_secret"),
@@ -247,7 +257,64 @@ export const oauthClient = sqliteTable("oauth_client", {
   metadata: text("metadata", { mode: "json" }),
 });
 
+export const oauthResource = sqliteTable("oauth_resource", {
+  id: text("id").primaryKey(),
+  identifier: text("identifier").notNull().unique(),
+  name: text("name").notNull(),
+  accessTokenTtl: integer("access_token_ttl"),
+  refreshTokenTtl: integer("refresh_token_ttl"),
+  signingAlgorithm: text("signing_algorithm"),
+  signingKeyId: text("signing_key_id"),
+  allowedScopes: text("allowed_scopes", { mode: "json" }),
+  customClaims: text("custom_claims", { mode: "json" }),
+  dpopBoundAccessTokensRequired: integer("dpop_bound_access_tokens_required", {
+    mode: "boolean",
+  }).default(false),
+  disabled: integer("disabled", { mode: "boolean" }).default(false),
+  createdAt: integer("created_at", { mode: "timestamp_ms" }),
+  updatedAt: integer("updated_at", { mode: "timestamp_ms" }),
+  policyVersion: integer("policy_version").default(1),
+  metadata: text("metadata", { mode: "json" }),
+});
+
+export const oauthClientResource = sqliteTable(
+  "oauth_client_resource",
+  {
+    id: text("id").primaryKey(),
+    clientId: text("client_id")
+      .notNull()
+      .references(() => oauthClient.clientId, { onDelete: "cascade" }),
+    resourceId: text("resource_id")
+      .notNull()
+      .references(() => oauthResource.identifier, { onDelete: "cascade" }),
+    metadata: text("metadata", { mode: "json" }),
+    createdAt: integer("created_at", { mode: "timestamp_ms" }),
+  },
+  (table) => [
+    uniqueIndex("oauthClientResource_clientId_resourceId_uidx").on(
+      table.clientId,
+      table.resourceId,
+    ),
+    index("oauthClientResource_clientId_idx").on(table.clientId),
+    index("oauthClientResource_resourceId_idx").on(table.resourceId),
+  ],
+);
+
+
+export const oauthClientAssertion = sqliteTable("oauth_client_assertion", {
+  id: text("id").primaryKey(),
+  expiresAt: integer("expires_at", { mode: "timestamp_ms" }).notNull(),
+});
+
+
 export const oauthRefreshToken = sqliteTable("oauth_refresh_token", {
+  authorizationCodeId: text("authorization_code_id"),
+  resources: text("resources", { mode: "json" }),
+  requestedUserInfoClaims: text("requested_user_info_claims", { mode: "json" }),
+  rotatedAt: integer("rotated_at", { mode: "timestamp_ms" }),
+  rotationReplayResponse: text("rotation_replay_response"),
+  rotationReplayExpiresAt: integer("rotation_replay_expires_at", { mode: "timestamp_ms" }),
+  confirmation: text("confirmation", { mode: "json" }),
   id: text("id").primaryKey(),
   token: text("token").notNull(),
   clientId: text("client_id")
@@ -272,6 +339,11 @@ export const oauthRefreshToken = sqliteTable("oauth_refresh_token", {
 ]);
 
 export const oauthAccessToken = sqliteTable("oauth_access_token", {
+  authorizationCodeId: text("authorization_code_id"),
+  resources: text("resources", { mode: "json" }),
+  requestedUserInfoClaims: text("requested_user_info_claims", { mode: "json" }),
+  revoked: integer("revoked", { mode: "timestamp_ms" }),
+  confirmation: text("confirmation", { mode: "json" }),
   id: text("id").primaryKey(),
   token: text("token").unique(),
   clientId: text("client_id")
@@ -295,6 +367,8 @@ export const oauthAccessToken = sqliteTable("oauth_access_token", {
 ]);
 
 export const oauthConsent = sqliteTable("oauth_consent", {
+  resources: text("resources", { mode: "json" }),
+  requestedUserInfoClaims: text("requested_user_info_claims", { mode: "json" }),
   id: text("id").primaryKey(),
   clientId: text("client_id")
     .notNull()

@@ -19,6 +19,7 @@ import { recordAuthEvent, mapEndpointToEvent, extractIp } from "./audit";
 import { AUTH_RATE_LIMIT_RULES } from "./rate-limit";
 import { normalizeDisplayName } from "./profile-validation";
 import { resolveSimulantRoleClaim } from "./oauth-role-claims";
+import { scopedIdTokenProfile } from "./id-token-profile";
 
 /**
  * Single source of truth for which origins the auth host trusts.
@@ -424,8 +425,8 @@ export const auth = betterAuth({
       // `organizationId` (set by the console when it provisions the client).
       // No org on the client, or the user isn't a member → no claim, and the
       // module falls back to its non-role default behaviour.
-      customIdTokenClaims: async ({ user, metadata }) => {
-        return resolveSimulantRoleClaim(user?.id, metadata, async (userId, orgId) => {
+      customIdTokenClaims: async ({ user, metadata, scopes }) => {
+        const role = await resolveSimulantRoleClaim(user?.id, metadata, async (userId, orgId) => {
           const [m] = await db
             .select({ role: member.role })
             .from(member)
@@ -435,15 +436,10 @@ export const auth = betterAuth({
             .limit(1);
           return m?.role ?? null;
         });
+        return { ...scopedIdTokenProfile(user, scopes), ...role };
       },
       // Issuer + endpoints derive from BETTER_AUTH_URL automatically.
       // PrestaShop's stackauthadmin module uses these to validate tokens.
-      // The discovery endpoint /.well-known/oauth-authorization-server
-      // is registered by the plugin itself (see oauth-provider's
-      // index.mjs:2812), so the "please ensure it exists" warning is
-      // noise — it fires on every consumer that imports `auth`,
-      // including apps that aren't the issuer (e.g. simulant-console).
-      silenceWarnings: { oauthAuthServerConfig: true },
     }),
     /**
      * 6-digit email OTP — alternative sign-in path. The user enters
