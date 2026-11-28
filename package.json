@@ -33,7 +33,7 @@
     "@better-auth/oauth-provider": "1.7.16",
     "@better-auth/passkey": "1.7.16",
     "dotenv": "^17.4.2",
-    "nodemailer": "^9.0.5"
+    "nodemailer": "^10.6.1"
   },
   "devDependencies": {
     "@libsql/client": "^0.14.0",
