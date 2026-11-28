@@ -1,4 +1,5 @@
 import { betterAuth } from "better-auth";
+import { requireAuthSecret } from "./auth-secret";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { organization, admin, jwt, emailOTP, magicLink } from "better-auth/plugins";
 import type { Jwk } from "better-auth/plugins";
@@ -159,7 +160,7 @@ export const auth = betterAuth({
   // tokens from /api/auth/oauth2/token after this swap.
   disabledPaths: ["/token"],
 
-  secret: process.env.BETTER_AUTH_SECRET!,
+  secret: requireAuthSecret(),
   baseURL: process.env.BETTER_AUTH_URL!,
 
   emailAndPassword: {
