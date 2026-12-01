@@ -419,9 +419,12 @@ export const auth = betterAuth({
       consentPage: "/auth/consent",
       // Attach the user's membership role (for the school that owns this
       // OAuth client) to the id_token as `simulant_role`. The PrestaShop
-      // bm_simulant_betterauth module reads it to map console roles →ish PS
-      // employee profiles (e.g. student → restricted profile, everyone else
-      // → SuperAdmin). The owning org is carried on the client metadata as
+      // bm_simulant_betterauth module reads it to map console roles to PS
+      // employee profiles (superadmin → SuperAdmin, workspace_admin → teacher
+      // profile, others → student profile). A platform superadmin (Console's
+      // admin team) is "superadmin" in every school they are a member of
+      // (effectiveShopRole; simulant-login's /api/shop-access uses the same
+      // rule). The owning org is carried on the client metadata as
       // `organizationId` (set by the console when it provisions the client).
       // No org on the client, or the user isn't a member → no claim, and the
       // module falls back to its non-role default behaviour.
@@ -435,6 +438,21 @@ export const auth = betterAuth({
             )
             .limit(1);
           return m?.role ?? null;
+        }, async (userId) => {
+          const teamId = process.env.SIMULANT_ADMIN_TEAM_ID;
+          if (!teamId) return false;
+          const [admin] = await db
+            .select({ id: member.id })
+            .from(member)
+            .where(
+              and(
+                eq(member.userId, userId),
+                eq(member.organizationId, teamId),
+                eq(member.role, "superadmin"),
+              ),
+            )
+            .limit(1);
+          return !!admin;
         });
         return { ...scopedIdTokenProfile(user, scopes), ...role };
       },
