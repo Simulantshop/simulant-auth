@@ -216,3 +216,6 @@ export async function isPlatformSuperadmin(userId: string): Promise<boolean> {
     return !!member;
   } catch { return false; }
 }
+
+/** Same school role rule as the OAuth ID token (see oauth-role-claims.ts). */
+export { effectiveShopRole } from "./oauth-role-claims";
