@@ -3,6 +3,7 @@ import { and, asc, eq } from "drizzle-orm";
 import { auth } from "./auth";
 import type { Session } from "./auth";
 import { db, schema } from "./db";
+import { parseOrgMetadata, type OrgMetadata } from "./org-metadata";
 
 /**
  * Shared server-side session + workspace resolution for every consumer app.
@@ -49,28 +50,9 @@ export async function getSafeSession(headers: Headers): Promise<SafeSession> {
   }
 }
 
-export interface OrgMetadata {
-  cvr?: string;
-  pNummer?: string;
-  address?: string;
-  slug?: string;
-  archived?: boolean;
-  entitlements?: string[];
-  [key: string]: unknown;
-}
-
-/** Parse `organization.metadata` (stored as a JSON string) without throwing. */
-export function parseOrgMetadata(raw: string | null | undefined): OrgMetadata {
-  if (!raw) return {};
-  try {
-    const parsed: unknown = JSON.parse(raw);
-    return parsed && typeof parsed === "object"
-      ? (parsed as OrgMetadata)
-      : {};
-  } catch {
-    return {};
-  }
-}
+export { parseOrgMetadata, toOrgMetadata } from "./org-metadata";
+export type { OrgMetadata } from "./org-metadata";
+export * from "./company";
 
 /** Whether a school has a given app turned on in console (entitlement slug). */
 export function orgHasEntitlement(meta: OrgMetadata, slug: string): boolean {

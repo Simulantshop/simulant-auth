@@ -12,7 +12,8 @@
     "./server": "./src/server.ts",
     "./schema": "./src/schema.ts",
     "./db": "./src/db.ts",
-    "./permissions": "./src/permissions.ts"
+    "./permissions": "./src/permissions.ts",
+    "./company": "./src/company.ts"
   },
   "scripts": {
     "test": "node --import tsx --test src/*.test.ts",
