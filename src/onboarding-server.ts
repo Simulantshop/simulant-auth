@@ -1,4 +1,4 @@
-import { eq, sql } from "drizzle-orm";
+import { eq, inArray, sql } from "drizzle-orm";
 import { db } from "./db";
 import { onboardingProgress } from "./onboarding-schema";
 import { isValidSystemSlug, type OnboardingProgress } from "./onboarding";
@@ -72,4 +72,92 @@ export async function markSystemCompleted(userId: string, system: string, versio
         version: sql`max(${onboardingProgress.version}, ${version})`,
       },
     });
+}
+
+/**
+ * Noterer at brugeren har lukket rundturen uden at gennemføre den ("Luk – fortsæt senere").
+ * Tæller aldrig som gennemført: rækken oprettes som startet, hvis den mangler, og et allerede
+ * gennemført system røres ikke. `closed_at`/`close_count` skrives kun, hvis kolonnerne findes
+ * (scripts/add-onboarding-closed-columns.cjs); ellers gemmes kun "startet", og der kastes ikke.
+ * Returnerer om lukningen blev gemt.
+ */
+export async function markSystemClosed(userId: string, system: string, version = 1): Promise<boolean> {
+  assertArgs(userId, system, version);
+  await markSystemStarted(userId, system, version);
+  try {
+    await db.run(sql`UPDATE onboarding_progress
+      SET closed_at = ${Date.now()}, close_count = coalesce(close_count, 0) + 1
+      WHERE user_id = ${userId} AND system = ${system} AND completed_at IS NULL`);
+    return true;
+  } catch (err) {
+    console.warn(
+      "[@simulant/auth] markSystemClosed: closed_at/close_count mangler (kør scripts/add-onboarding-closed-columns.cjs):",
+      err instanceof Error ? err.message : String(err),
+    );
+    return false;
+  }
+}
+
+const MAX_USERS_PER_QUERY = 200;
+
+function toDate(value: unknown): Date | null {
+  if (value === null || value === undefined) return null;
+  const n = typeof value === "bigint" ? Number(value) : Number(value);
+  return Number.isFinite(n) ? new Date(n) : null;
+}
+
+/**
+ * Fremdrift for flere brugere på én gang (fx lærerens oversigt over skolens elever i Console).
+ * Kalderen SKAL selv have tjekket, at den aktuelle bruger må se disse brugere (samme skole og
+ * rolle lærer/elevansvarlig/superadmin); hjælperen filtrerer ikke på skole.
+ * Alle id'er findes i resultatet (tom liste = intet startet). `closedAt`/`closeCount` er med,
+ * når kolonnerne findes. Returnerer `null` ved databasefejl.
+ */
+export async function getOnboardingForUsers(
+  userIds: readonly string[],
+): Promise<Map<string, OnboardingProgress[]> | null> {
+  const ids = [...new Set(userIds.filter((id) => typeof id === "string" && id.length > 0))];
+  const result = new Map<string, OnboardingProgress[]>(ids.map((id) => [id, []]));
+  if (ids.length === 0) return result;
+  try {
+    for (let i = 0; i < ids.length; i += MAX_USERS_PER_QUERY) {
+      const chunk = ids.slice(i, i + MAX_USERS_PER_QUERY);
+      const rows = await db
+        .select({
+          userId: onboardingProgress.userId,
+          system: onboardingProgress.system,
+          startedAt: onboardingProgress.startedAt,
+          completedAt: onboardingProgress.completedAt,
+          version: onboardingProgress.version,
+        })
+        .from(onboardingProgress)
+        .where(inArray(onboardingProgress.userId, chunk));
+      const closed = new Map<string, { closedAt: Date | null; closeCount: number }>();
+      try {
+        const res = await db.all<{ user_id: string; system: string; closed_at: unknown; close_count: unknown }>(
+          sql`SELECT user_id, system, closed_at, close_count FROM onboarding_progress
+              WHERE user_id IN (${sql.join(chunk.map((id) => sql`${id}`), sql`, `)})`,
+        );
+        for (const r of res) {
+          closed.set(`${r.user_id}\u0000${r.system}`, {
+            closedAt: toDate(r.closed_at),
+            closeCount: Number(r.close_count ?? 0) || 0,
+          });
+        }
+      } catch {
+        // Kolonnerne findes ikke endnu: oversigten virker stadig, bare uden "lukket".
+      }
+      for (const { userId, ...row } of rows) {
+        const extra = closed.get(`${userId}\u0000${row.system}`);
+        result.get(userId)?.push(extra ? { ...row, ...extra } : row);
+      }
+    }
+    return result;
+  } catch (err) {
+    console.error(
+      "[@simulant/auth] getOnboardingForUsers failed:",
+      err instanceof Error ? err.message : String(err),
+    );
+    return null;
+  }
 }

@@ -2,9 +2,10 @@
 // kan bruges både på serveren og i klienten (`@simulant/auth/onboarding`).
 //
 // Regler (ejeren, 4/12-2026):
-//   - Alle nye brugere og alle, der ikke har brugt et system før, skal igennem en tvungen rundtur.
+//   - Alle skal igennem hvert systems rundtur. Rundturen må lukkes ("Luk – fortsæt senere", på
+//     brugerens eget ansvar), men den starter automatisk igen ved næste besøg, indtil den er gennemført.
 //   - Rejsen starter altid i My Simulant og fortsætter system for system.
-//   - Et system er kun set, når rundturen er gennemført (completed), aldrig når den er startet.
+//   - Et system er kun set, når rundturen er gennemført (completed), aldrig når den er startet eller lukket.
 //
 // Hvilke systemer en bruger skal igennem afhænger af rollen og af, hvilke apps skolen har slået
 // til i Console (org.metadata.entitlements; slugs fra Consoles APP_CATALOG i src/lib/apps.ts).
@@ -42,6 +43,9 @@ const ENTRIES: readonly JourneyEntry[] = [
   { slug: "nordbank", name: "Nordbank", url: "https://nordbank.simulant.shop", entitlement: "nordbank" },
   // Forhandler åbnes via My Simulants liste over skolens butikker (samme mål som app-kortet i My).
   { slug: "forhandler", name: "Forhandler", url: "https://my.simulant.shop/forhandlere", entitlement: "forhandler" },
+  // Elevens egen webshop (afløser PrestaShop under samme "forhandler"-adgang). Butikkerne åbnes fra
+  // skolens butiksliste i My; rundturen ligger i butikkens /admin.
+  { slug: "simulishop", name: "Simulishop", url: "https://my.simulant.shop/forhandlere", entitlement: "forhandler" },
   { slug: "pos", name: "SimPOS", url: "https://pos.simulant.shop", entitlement: "pos" },
   { slug: "shipping", name: "Shipping", url: "https://shipping.simulant.shop", entitlement: "shipping" },
   { slug: "expense", name: "Expense", url: "https://expense.simulant.shop", entitlement: "expense" },
@@ -113,6 +117,10 @@ export interface OnboardingProgress {
   startedAt: Date;
   completedAt: Date | null;
   version: number;
+  /** Sidst lukket uden at være gennemført (kun når kolonnen findes; se markSystemClosed). */
+  closedAt?: Date | null;
+  /** Antal gange rundturen er lukket uden at være gennemført. */
+  closeCount?: number;
 }
 
 /** Hvilken version af hver rundtur der kræves (standard 1). Hæves, når en rundtur ændres meget. */

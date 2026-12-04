@@ -8,6 +8,11 @@ import { user } from "./schema";
  * Et system tæller kun som set, når `completed_at` er sat (rundturen er gennemført),
  * aldrig fordi den er startet. `version` er rundturens version: hæves den i et system,
  * skal brugeren igennem igen (se `isSystemDone` i ./onboarding).
+ *
+ * Kolonnerne `closed_at` og `close_count` (lukket uden at være gennemført) tilføjes af
+ * scripts/add-onboarding-closed-columns.cjs og er bevidst IKKE med her: Drizzle skriver alle
+ * kolonner ved insert, så de ville knække skrivning mod en database, hvor scriptet ikke er kørt.
+ * De læses/skrives med rå SQL i onboarding-server.ts (markSystemClosed, getOnboardingForUsers).
  */
 export const onboardingProgress = sqliteTable(
   "onboarding_progress",

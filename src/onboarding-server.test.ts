@@ -10,13 +10,13 @@ process.env.SIMULANT_AUTH_DB_URL = `file:${join(dir, "auth.db")}`;
 process.env.SIMULANT_AUTH_DB_TOKEN = "test";
 
 const { db } = await import("./db");
-const { getOnboarding, markSystemCompleted, markSystemStarted } = await import("./onboarding-server");
+const { getOnboarding, getOnboardingForUsers, markSystemClosed, markSystemCompleted, markSystemStarted } = await import("./onboarding-server");
 const { sql } = await import("drizzle-orm");
 
 const migration = readFileSync(new URL("../drizzle/0004_onboarding_progress.sql", import.meta.url), "utf8");
 // Minimal user-tabel til fremmednøglen (libsql håndhæver foreign keys).
 await db.run(sql.raw("CREATE TABLE `user` (`id` text PRIMARY KEY NOT NULL)"));
-await db.run(sql.raw("INSERT INTO `user` (`id`) VALUES ('u1'), ('u2'), ('u3')"));
+await db.run(sql.raw("INSERT INTO `user` (`id`) VALUES ('u1'), ('u2'), ('u3'), ('c1'), ('c2'), ('c3')"));
 await db.run(sql.raw(migration));
 
 test.after(() => rmSync(dir, { recursive: true, force: true }));
@@ -54,4 +54,46 @@ test("invalid input is rejected before touching the database", async () => {
   await assert.rejects(markSystemCompleted("", "my"));
   await assert.rejects(markSystemCompleted("u3", "../etc"));
   await assert.rejects(markSystemStarted("u3", "my", 0));
+});
+
+test("closing before the column script: no throw, row is started, never completed", async () => {
+  assert.equal(await markSystemClosed("c1", "console"), false);
+  const rows = await getOnboarding("c1");
+  assert.equal(rows?.length, 1);
+  assert.equal(rows?.[0].completedAt, null);
+  const many = await getOnboardingForUsers(["c1"]);
+  assert.equal(many?.get("c1")?.[0].closedAt, undefined, "no closed info without columns");
+});
+
+test("column script is idempotent; closing records closed_at/close_count, never completes", async () => {
+  const script = readFileSync(new URL("../scripts/add-onboarding-closed-columns.cjs", import.meta.url), "utf8");
+  const ddl = [...script.matchAll(/"(ALTER TABLE [^"]+)"/g)].map((m) => m[1]);
+  assert.equal(ddl.length, 2);
+  for (const stmt of ddl) await db.run(sql.raw(stmt));
+  // Insert via Drizzle virker stadig med de ekstra kolonner.
+  await markSystemStarted("c2", "simulishop");
+  assert.equal(await markSystemClosed("c2", "simulishop"), true);
+  assert.equal(await markSystemClosed("c2", "simulishop"), true);
+  let many = await getOnboardingForUsers(["c2", "c2", "c3", ""]);
+  assert.deepEqual([...many!.keys()].sort(), ["c2", "c3"]);
+  const row = many!.get("c2")![0];
+  assert.equal(row.completedAt, null);
+  assert.equal(row.closeCount, 2);
+  assert.ok(row.closedAt instanceof Date);
+  assert.deepEqual(many!.get("c3"), []);
+
+  await markSystemCompleted("c2", "simulishop");
+  assert.equal(await markSystemClosed("c2", "simulishop"), true);
+  many = await getOnboardingForUsers(["c2"]);
+  const done = many!.get("c2")![0];
+  assert.ok(done.completedAt instanceof Date, "closing after completion keeps completion");
+  assert.equal(done.closeCount, 2, "closing a completed tour is not counted");
+});
+
+test("getOnboardingForUsers handles empty input and many ids", async () => {
+  assert.equal((await getOnboardingForUsers([]))?.size, 0);
+  const ids = Array.from({ length: 450 }, (_, i) => `x${i}`).concat(["u1"]);
+  const many = await getOnboardingForUsers(ids);
+  assert.equal(many?.size, 451);
+  assert.equal(many?.get("u1")?.[0].system, "my");
 });
