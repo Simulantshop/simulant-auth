@@ -203,5 +203,11 @@ export async function isPlatformSuperadmin(userId: string): Promise<boolean> {
 export { effectiveShopRole } from "./oauth-role-claims";
 
 /** Fælles onboarding-fremdrift (tabellen onboarding_progress); se onboarding-server.ts. */
-export { getOnboarding, markSystemStarted, markSystemCompleted } from "./onboarding-server";
+export {
+  getOnboarding,
+  getOnboardingForUsers,
+  markSystemStarted,
+  markSystemCompleted,
+  markSystemClosed,
+} from "./onboarding-server";
 export * from "./onboarding";

@@ -16,7 +16,10 @@ import {
   buildForcedTour,
   forcedCardModel,
   forcedTourHandlers,
+  rememberTourClosed,
   resolveMissingTargets,
+  shouldAutoStartTour,
+  wasTourClosedThisSession,
 } from "./onboarding-tour";
 
 const ALL = ["nordbank", "skat", "expense", "forhandler", "task", "docs", "shipping", "efforsikring", "simsign", "virk", "teachbase", "nemrefusion", "salary", "simdesk", "klaviyo", "pos"];
@@ -32,7 +35,7 @@ test("journey always starts in My Simulant, also without a school", () => {
 
 test("student journey: only enabled systems, no Console or Teachbase", () => {
   const j = slugs(onboardingJourney({ role: "student", enabledSystems: ALL }));
-  assert.deepEqual(j, ["my", "task", "docs", "virk", "nordbank", "forhandler", "pos", "shipping", "expense", "salary", "skat", "nemrefusion", "efforsikring", "simsign", "simdesk", "klaviyo"]);
+  assert.deepEqual(j, ["my", "task", "docs", "virk", "nordbank", "forhandler", "simulishop", "pos", "shipping", "expense", "salary", "skat", "nemrefusion", "efforsikring", "simsign", "simdesk", "klaviyo"]);
   assert.deepEqual(slugs(onboardingJourney({ role: "student", enabledSystems: ["skat", "nordbank"] })), ["my", "nordbank", "skat"]);
 });
 
@@ -57,7 +60,7 @@ test("unknown role is treated as student; unknown entitlements are ignored", () 
 test("liveSystems limits the journey to systems with a live tour; My is always included", () => {
   assert.deepEqual(slugs(onboardingJourney({ role: "student", enabledSystems: ALL, liveSystems: ["nordbank"] })), ["my", "nordbank"]);
   assert.deepEqual(slugs(onboardingJourney({ role: "student", enabledSystems: ["skat"], liveSystems: ["nordbank"] })), ["my"]);
-  assert.equal(onboardingJourney({ role: "student", enabledSystems: ALL, liveSystems: null }).length, 16);
+  assert.equal(onboardingJourney({ role: "student", enabledSystems: ALL, liveSystems: null }).length, 17);
   assert.deepEqual(parseLiveSystems(undefined), ["my"]);
   assert.deepEqual(parseLiveSystems(" Nordbank, skat,../x "), ["my", "nordbank", "skat"]);
   assert.deepEqual(parseLiveSystems("my,task"), ["my", "task"]);
@@ -163,7 +166,7 @@ test("forcedTourHandlers saves only on complete, retries, then navigates", async
     onCompleted: async () => { calls++; if (calls < 2) throw new Error("blip"); },
     navigate: (url) => visited.push(url),
   });
-  h.onSkip(1, "nordbank");
+  await h.onSkip(1, "nordbank");
   assert.equal(calls, 0);
   await h.onComplete("other-tour");
   assert.equal(calls, 0);
@@ -173,11 +176,52 @@ test("forcedTourHandlers saves only on complete, retries, then navigates", async
   assert.equal(FORCED_TOUR_PROVIDER_PROPS.clickThroughOverlay, false);
 });
 
-test("forcedCardModel never offers skip/close and labels the final button", () => {
+test("forcedCardModel offers close (never skip) and labels the final button", () => {
   const nordbank = JOURNEY_SYSTEMS.find((s) => s.slug === "nordbank")!;
   const m1 = forcedCardModel({ step: { forced: { kind: "step", next: null } }, currentStep: 0, totalSteps: 3 });
-  assert.deepEqual([m1.progressLabel, m1.canGoBack, m1.isLast, m1.primaryLabel, m1.showSkip, m1.showClose], ["Trin 1 af 3", false, false, "Næste", false, false]);
+  assert.deepEqual([m1.progressLabel, m1.canGoBack, m1.isLast, m1.primaryLabel, m1.showSkip, m1.showClose, m1.closeLabel], ["Trin 1 af 3", false, false, "Næste", false, true, "Luk – fortsæt senere"]);
   assert.equal(forcedCardModel({ step: { forced: { kind: "next", next: nordbank } }, currentStep: 2, totalSteps: 3 }).primaryLabel, "Fortsæt til Nordbank");
   assert.equal(forcedCardModel({ step: { forced: { kind: "next", next: JOURNEY_HOME } }, currentStep: 2, totalSteps: 3 }).primaryLabel, "Tilbage til My Simulant");
   assert.equal(forcedCardModel({ step: { forced: { kind: "next", next: null } }, currentStep: 2, totalSteps: 3 }).primaryLabel, "Afslut rundturen");
+});
+
+test("close: onSkip records closed (never completed), swallows errors, ignores other tours", async () => {
+  const closed: number[] = [];
+  let completed = 0;
+  const h = forcedTourHandlers({
+    tour: "console",
+    next: null,
+    onCompleted: async () => { completed++; },
+    onClosed: async (step) => { closed.push(step); if (step === 9) throw new Error("db down"); },
+  });
+  await h.onSkip(2, "console");
+  await h.onSkip(3, "other");
+  await h.onSkip(9, "console");
+  assert.deepEqual(closed, [2, 9]);
+  assert.equal(completed, 0);
+});
+
+test("auto-start: again next session until completed; not again in the same session after close", () => {
+  const store = new Map<string, string>();
+  const storage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v) };
+  assert.equal(wasTourClosedThisSession(storage, "my"), false);
+  assert.equal(shouldAutoStartTour({ done: false, closedThisSession: false }), true);
+  rememberTourClosed(storage, "my");
+  assert.equal(wasTourClosedThisSession(storage, "my"), true);
+  assert.equal(wasTourClosedThisSession(storage, "console"), false);
+  assert.equal(shouldAutoStartTour({ done: false, closedThisSession: wasTourClosedThisSession(storage, "my") }), false);
+  // Ny session = tom sessionStorage.
+  assert.equal(shouldAutoStartTour({ done: false, closedThisSession: wasTourClosedThisSession(new Map() as never, "my") }), true);
+  assert.equal(shouldAutoStartTour({ done: true, closedThisSession: false }), false);
+  assert.equal(shouldAutoStartTour({ done: false, available: false, closedThisSession: false }), false);
+  const broken = { getItem: () => { throw new Error("denied"); }, setItem: () => { throw new Error("denied"); } };
+  rememberTourClosed(broken, "my");
+  assert.equal(wasTourClosedThisSession(broken, "my"), false);
+  assert.equal(wasTourClosedThisSession(null, "my"), false);
+});
+
+test("Simulishop follows Forhandler and Nordbank in a student's journey", () => {
+  const j = onboardingJourney({ role: "student", enabledSystems: ["virk", "nordbank", "forhandler", "pos"] }).map((s) => s.slug);
+  assert.deepEqual(j, ["my", "virk", "nordbank", "forhandler", "simulishop", "pos"]);
+  assert.equal(onboardingJourney({ role: "student", enabledSystems: ["nordbank"] }).some((s) => s.slug === "simulishop"), false);
 });

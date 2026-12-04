@@ -1,11 +1,16 @@
-// Fælles opsætning af tvungne rundture med nextstepjs (2.2.x). Ren logik uden React og uden
+// Fælles opsætning af obligatoriske rundture med nextstepjs (2.2.x). Ren logik uden React og uden
 // import af nextstepjs, så pakken ikke får nye afhængigheder; typerne er strukturelt
 // kompatible med nextstepjs' `Step`/`Tour`/`CardComponentProps` (`@simulant/auth/onboarding-tour`).
 //
-// "Tvungen" betyder:
-//   - ingen Spring over og intet luk-kryds (showSkip: false; kortet må ikke vise et kryds),
-//   - blockKeyboardControl på alle trin (ellers lukker nextstepjs 2.2.0 rundturen på Esc),
-//   - gennemført gemmes kun, når sidste trin er gennemført (aldrig ved start),
+// Regler (ejeren, 4/12-2026):
+//   - Rundturen må lukkes med "Luk – fortsæt senere" (på brugerens eget ansvar). Lukning gemmes som
+//     lukket (markSystemClosed), aldrig som gennemført.
+//   - Ikke gennemført = rundturen starter automatisk igen ved næste besøg/ny session (ikke igen i
+//     samme fane efter lukning, se `shouldAutoStartTour`/`rememberTourClosed`).
+//   - Intet "Spring over" fra nextstepjs (showSkip: false) og ingen Esc (blockKeyboardControl;
+//     nextstepjs 2.2.0 lukker ellers på Esc uden onSkip). Luk sker kun via kortets egen knap, som
+//     kalder nextstepjs' skipTour → onSkip → onClosed.
+//   - gennemført gemmes kun, når sidste trin er gennemført (aldrig ved start eller lukning),
 //   - et trin hvis mål ikke findes, vises centreret i stedet for at hænge (ingen blindgyder),
 //   - rundturen bliver på én side (nextRoute/prevRoute fjernes; nextstepjs venter ellers for
 //     evigt på et mål, der måske aldrig kommer),
@@ -13,10 +18,13 @@
 //
 // Brug i en app (skitse):
 //   const tour = buildForcedTour({ tour: "nordbank", steps, next });
+//   if (shouldAutoStartTour({ done, closedThisSession: wasTourClosedThisSession(sessionStorage, "nordbank") })) startNextStep("nordbank");
 //   <NextStep steps={[resolveMissingTargets(tour, sel => !!document.querySelector(sel))]}
-//     cardComponent={MyForcedCard} {...FORCED_TOUR_PROVIDER_PROPS}
-//     {...forcedTourHandlers({ tour: "nordbank", next, onCompleted: () => markCompleted(), navigate: url => location.assign(url) })} />
-//   MyForcedCard bruger forcedCardModel(props) til tekster og knapper og renderer ikke skipTour.
+//     cardComponent={MyCard} {...FORCED_TOUR_PROVIDER_PROPS}
+//     {...forcedTourHandlers({ tour: "nordbank", next, onCompleted: () => markCompleted(),
+//        onClosed: () => { rememberTourClosed(sessionStorage, "nordbank"); return markClosed(); },
+//        navigate: url => location.assign(url) })} />
+//   MyCard bruger forcedCardModel(props) til tekster og knapper; luk-knappen (model.closeLabel) kalder skipTour.
 
 import { JOURNEY_HOME, type JourneySystem } from "./onboarding";
 
@@ -74,6 +82,10 @@ export interface ForcedTourLabels {
   /** Titel og tekst, når rejsen er slut. */
   doneTitle: string;
   doneBody: string;
+  /** Knappen der lukker rundturen uden at gennemføre den. */
+  close: string;
+  /** Kort forklaring ved luk-knappen (fx som title/tooltip). */
+  closeHint: string;
 }
 
 export const FORCED_TOUR_LABELS_DA: ForcedTourLabels = {
@@ -84,6 +96,8 @@ export const FORCED_TOUR_LABELS_DA: ForcedTourLabels = {
       : `Rundturen her er færdig. Næste system i din rundtur er ${s.name}.`,
   doneTitle: "Rundturen er færdig",
   doneBody: "Du har været igennem alle dine systemer. Du kan altid se rundturen igen fra brugermenuen.",
+  close: "Luk – fortsæt senere",
+  closeHint: "Rundturen er ikke gennemført. Den starter igen næste gang, du åbner systemet.",
 };
 
 /** Bygger en tvungen rundtur: tvungne flag på alle trin + afsluttende "Næste"-trin. */
@@ -158,21 +172,24 @@ export const FORCED_TOUR_PROVIDER_PROPS = {
 
 /**
  * onComplete/onSkip til <NextStep>. Gennemført gemmes kun via onComplete (sidste trin), derefter
- * sendes brugeren videre til næste system. onSkip gemmer intet (kan kun ske, hvis appen selv
- * har vist en spring-over-knap, hvilket en tvungen rundtur ikke må).
+ * sendes brugeren videre til næste system. onSkip (kortets "Luk – fortsæt senere" → skipTour)
+ * kalder onClosed, som gemmer lukket – aldrig gennemført. Fejl ved lukning sluges, så de aldrig
+ * blokerer appen.
  */
 export function forcedTourHandlers(opts: {
   tour: string;
   next: JourneySystem | null;
   /** Gemmer gennemført på serveren (fx server action, der kalder markSystemCompleted). */
   onCompleted: () => Promise<unknown>;
+  /** Rundturen er lukket uden at være gennemført (fx rememberTourClosed + markSystemClosed). */
+  onClosed?: (step: number) => Promise<unknown> | unknown;
   /** Navigation til næste system; udelades = bliv på siden. */
   navigate?: (url: string) => void;
   /** Antal forsøg på at gemme (standard 3). */
   attempts?: number;
 }): {
   onComplete: (tourName: string | null) => Promise<void>;
-  onSkip: (step: number, tourName: string | null) => void;
+  onSkip: (step: number, tourName: string | null) => Promise<void>;
 } {
   const attempts = Math.max(1, opts.attempts ?? 3);
   return {
@@ -188,10 +205,56 @@ export function forcedTourHandlers(opts: {
       }
       if (opts.next && opts.navigate) opts.navigate(opts.next.url);
     },
-    onSkip() {
-      // Tvungen rundtur: intet gemmes ved afbrydelse.
+    async onSkip(step, tourName) {
+      if (tourName !== opts.tour || !opts.onClosed) return;
+      try {
+        await opts.onClosed(step);
+      } catch (err) {
+        console.error("[onboarding] Kunne ikke gemme lukket rundtur:", err);
+      }
     },
   };
+}
+
+/** Nøglen i sessionStorage, der husker, at rundturen er lukket i denne fane/session. */
+export function tourClosedSessionKey(system: string): string {
+  return `simulant-tour-closed:${system}`;
+}
+
+type SessionLike = Pick<Storage, "getItem" | "setItem"> | null | undefined;
+
+/** Husk at rundturen er lukket i denne session (så den ikke starter igen ved næste sideskift). */
+export function rememberTourClosed(storage: SessionLike, system: string): void {
+  try {
+    storage?.setItem(tourClosedSessionKey(system), String(Date.now()));
+  } catch {
+    // Privat tilstand o.l.: så starter rundturen bare igen ved næste sidevisning.
+  }
+}
+
+/** Er rundturen lukket tidligere i denne session? */
+export function wasTourClosedThisSession(storage: SessionLike, system: string): boolean {
+  try {
+    return !!storage?.getItem(tourClosedSessionKey(system));
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Skal rundturen starte automatisk? Kun når den ikke er gennemført, fremdriften kunne læses, og
+ * den ikke er lukket tidligere i samme session. Næste besøg (ny session) starter den igen.
+ */
+export function shouldAutoStartTour(input: {
+  /** Rundturen er gennemført (isSystemDone). */
+  done: boolean;
+  /** Fremdriften kunne læses (getOnboarding gav ikke null). Ellers tvinges intet. */
+  available?: boolean;
+  /** wasTourClosedThisSession(...) */
+  closedThisSession: boolean;
+}): boolean {
+  if (input.available === false) return false;
+  return !input.done && !input.closedThisSession;
 }
 
 export interface ForcedCardModel {
@@ -203,9 +266,12 @@ export interface ForcedCardModel {
   isLast: boolean;
   /** Tekst på hovedknappen. */
   primaryLabel: string;
-  /** Kortet må aldrig vise Spring over eller et luk-kryds. */
+  /** Kortet viser aldrig nextstepjs' "Spring over". */
   showSkip: false;
-  showClose: false;
+  /** Kortet viser "Luk – fortsæt senere" (kalder skipTour). */
+  showClose: true;
+  closeLabel: string;
+  closeHint: string;
 }
 
 /** Tekster og tilstand til et tvunget kort (appens cardComponent). */
@@ -213,7 +279,9 @@ export function forcedCardModel(props: {
   step: { forced?: ForcedStepMeta } | undefined;
   currentStep: number;
   totalSteps: number;
+  labels?: Pick<ForcedTourLabels, "close" | "closeHint">;
 }): ForcedCardModel {
+  const labels = props.labels ?? FORCED_TOUR_LABELS_DA;
   const total = Math.max(1, props.totalSteps);
   const index = Math.min(Math.max(0, props.currentStep), total - 1);
   const isLast = index === total - 1;
@@ -233,6 +301,8 @@ export function forcedCardModel(props: {
     isLast,
     primaryLabel,
     showSkip: false,
-    showClose: false,
+    showClose: true,
+    closeLabel: labels.close,
+    closeHint: labels.closeHint,
   };
 }
