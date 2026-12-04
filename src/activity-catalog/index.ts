@@ -5,10 +5,11 @@
  * med recordActivity.
  */
 import type { AppCatalog } from "../activity-logic";
+import { expense } from "./expense";
 import { nordbank } from "./nordbank";
 import { task } from "./task";
 
-const CATALOGS: AppCatalog[] = [nordbank, task];
+const CATALOGS: AppCatalog[] = [nordbank, task, expense];
 
 export const ACTIVITY_CATALOG: Record<string, AppCatalog> = Object.fromEntries(CATALOGS.map((c) => [c.app, c]));
 export type { AppCatalog, KeyAction } from "../activity-logic";
