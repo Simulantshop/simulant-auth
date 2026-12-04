@@ -201,3 +201,7 @@ export async function isPlatformSuperadmin(userId: string): Promise<boolean> {
 
 /** Same school role rule as the OAuth ID token (see oauth-role-claims.ts). */
 export { effectiveShopRole } from "./oauth-role-claims";
+
+/** Fælles onboarding-fremdrift (tabellen onboarding_progress); se onboarding-server.ts. */
+export { getOnboarding, markSystemStarted, markSystemCompleted } from "./onboarding-server";
+export * from "./onboarding";
