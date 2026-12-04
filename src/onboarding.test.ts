@@ -35,8 +35,8 @@ test("journey always starts in My Simulant, also without a school", () => {
 
 test("student journey: only enabled systems, no Console or Teachbase", () => {
   const j = slugs(onboardingJourney({ role: "student", enabledSystems: ALL }));
-  assert.deepEqual(j, ["my", "task", "docs", "virk", "nordbank", "forhandler", "simulishop", "pos", "shipping", "expense", "salary", "skat", "nemrefusion", "efforsikring", "simsign", "simdesk", "klaviyo"]);
-  assert.deepEqual(slugs(onboardingJourney({ role: "student", enabledSystems: ["skat", "nordbank"] })), ["my", "nordbank", "skat"]);
+  assert.deepEqual(j, ["my", "task", "docs", "virk", "nordbank", "forhandler", "simulishop", "pos", "shipping", "expense", "salary", "skat", "nemrefusion", "efforsikring", "simsign", "simdesk", "klaviyo", "insights"]);
+  assert.deepEqual(slugs(onboardingJourney({ role: "student", enabledSystems: ["skat", "nordbank"] })), ["my", "nordbank", "skat", "insights"]);
 });
 
 test("elevansvarlig gets Console but not Teachbase", () => {
@@ -53,14 +53,22 @@ test("lærer and superadmin get Console and Teachbase (when enabled) right after
   assert.ok(!slugs(onboardingJourney({ role: "workspace_admin", enabledSystems: ["nordbank"] })).includes("teachbase"));
 });
 
+test("Insights comes last and only when the school has at least one system", () => {
+  assert.deepEqual(slugs(onboardingJourney({ role: "student", enabledSystems: [] })), ["my"]);
+  assert.deepEqual(slugs(onboardingJourney({ role: "workspace_admin", enabledSystems: [] })), ["my", "console"]);
+  assert.deepEqual(slugs(onboardingJourney({ role: "student", enabledSystems: ["pos"] })), ["my", "pos", "insights"]);
+  assert.deepEqual(slugs(onboardingJourney({ role: "student", enabledSystems: ["pos"], liveSystems: ["pos"] })), ["my", "pos"]);
+  assert.equal(JOURNEY_SYSTEMS.at(-1)?.slug, "insights");
+});
+
 test("unknown role is treated as student; unknown entitlements are ignored", () => {
-  assert.deepEqual(slugs(onboardingJourney({ role: "owner", enabledSystems: ["nordbank", "made-up"] })), ["my", "nordbank"]);
+  assert.deepEqual(slugs(onboardingJourney({ role: "owner", enabledSystems: ["nordbank", "made-up"] })), ["my", "nordbank", "insights"]);
 });
 
 test("liveSystems limits the journey to systems with a live tour; My is always included", () => {
   assert.deepEqual(slugs(onboardingJourney({ role: "student", enabledSystems: ALL, liveSystems: ["nordbank"] })), ["my", "nordbank"]);
   assert.deepEqual(slugs(onboardingJourney({ role: "student", enabledSystems: ["skat"], liveSystems: ["nordbank"] })), ["my"]);
-  assert.equal(onboardingJourney({ role: "student", enabledSystems: ALL, liveSystems: null }).length, 17);
+  assert.equal(onboardingJourney({ role: "student", enabledSystems: ALL, liveSystems: null }).length, 18);
   assert.deepEqual(parseLiveSystems(undefined), ["my"]);
   assert.deepEqual(parseLiveSystems(" Nordbank, skat,../x "), ["my", "nordbank", "skat"]);
   assert.deepEqual(parseLiveSystems("my,task"), ["my", "task"]);
@@ -88,7 +96,7 @@ test("started never counts as seen; completed does; version gate", () => {
 });
 
 test("journeyStatus marks done/next/todo and completes when all done", () => {
-  const j = onboardingJourney({ role: "student", enabledSystems: ["nordbank", "skat"] });
+  const j = onboardingJourney({ role: "student", enabledSystems: ["nordbank", "skat"], liveSystems: ["nordbank", "skat"] });
   const s1 = journeyStatus(j, [started("my")]);
   assert.deepEqual(s1.steps.map((s) => s.state), ["next", "todo", "todo"]);
   assert.equal(s1.next?.slug, "my");
@@ -102,7 +110,7 @@ test("journeyStatus marks done/next/todo and completes when all done", () => {
 });
 
 test("nextSystemAfter follows order, picks up gaps, ends in My Simulant", () => {
-  const j = onboardingJourney({ role: "student", enabledSystems: ["nordbank", "skat", "task"] });
+  const j = onboardingJourney({ role: "student", enabledSystems: ["nordbank", "skat", "task"], liveSystems: ["nordbank", "skat", "task"] });
   assert.equal(nextSystemAfter(j, "my", [])?.slug, "task");
   assert.equal(nextSystemAfter(j, "task", [done("my")])?.slug, "nordbank");
   assert.equal(nextSystemAfter(j, "nordbank", [done("my"), done("task"), done("skat")])?.slug, "my");
@@ -222,6 +230,6 @@ test("auto-start: again next session until completed; not again in the same sess
 
 test("Simulishop follows Forhandler and Nordbank in a student's journey", () => {
   const j = onboardingJourney({ role: "student", enabledSystems: ["virk", "nordbank", "forhandler", "pos"] }).map((s) => s.slug);
-  assert.deepEqual(j, ["my", "virk", "nordbank", "forhandler", "simulishop", "pos"]);
+  assert.deepEqual(j, ["my", "virk", "nordbank", "forhandler", "simulishop", "pos", "insights"]);
   assert.equal(onboardingJourney({ role: "student", enabledSystems: ["nordbank"] }).some((s) => s.slug === "simulishop"), false);
 });
