@@ -19,7 +19,9 @@
     "./activity-catalog": "./src/activity-catalog/index.ts",
     "./onboarding": "./src/onboarding.ts",
     "./onboarding-server": "./src/onboarding-server.ts",
-    "./onboarding-tour": "./src/onboarding-tour.ts"
+    "./onboarding-tour": "./src/onboarding-tour.ts",
+    "./onboarding-tour-layout": "./src/onboarding-tour-layout.ts",
+    "./onboarding-tour-card": "./src/onboarding-tour-card.tsx"
   },
   "scripts": {
     "test": "node --import tsx --test src/*.test.ts",
@@ -34,7 +36,9 @@
   "peerDependencies": {
     "@libsql/client": ">=0.14.0 <1",
     "better-auth": "1.7.16",
-    "drizzle-orm": "^0.45.2"
+    "drizzle-orm": "^0.45.2",
+    "react": ">=19",
+    "react-dom": ">=19"
   },
   "dependencies": {
     "@better-auth/oauth-provider": "1.7.16",
@@ -45,11 +49,23 @@
   "devDependencies": {
     "@libsql/client": "^0.14.0",
     "@types/nodemailer": "^8.0.0",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "auth": "1.7.16",
     "better-auth": "1.7.16",
     "drizzle-kit": "^0.31.4",
     "drizzle-orm": "^0.45.2",
+    "react": "^19.2.4",
+    "react-dom": "^19.2.4",
     "tsx": "^4.23.12",
-    "typescript": "^5.6.0",
-    "auth": "1.7.16"
+    "typescript": "^5.6.0"
+  },
+  "peerDependenciesMeta": {
+    "react": {
+      "optional": true
+    },
+    "react-dom": {
+      "optional": true
+    }
   }
 }
