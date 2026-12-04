@@ -18,6 +18,7 @@
     "./activity-logic": "./src/activity-logic.ts",
     "./activity-catalog": "./src/activity-catalog/index.ts",
     "./onboarding": "./src/onboarding.ts",
+    "./onboarding-server": "./src/onboarding-server.ts",
     "./onboarding-tour": "./src/onboarding-tour.ts"
   },
   "scripts": {
