@@ -17,7 +17,8 @@ import { insurance } from "./insurance";
 import { salary } from "./salary";
 
 import { pos } from "./pos";
-const CATALOGS: AppCatalog[] = [nordbank, task, expense, shipping, simulishop, skat, klaviyo, insurance, salary, simdesk, pos];
+import { virk } from "./virk";
+const CATALOGS: AppCatalog[] = [nordbank, task, expense, shipping, simulishop, skat, klaviyo, insurance, salary, simdesk, pos, virk];
 
 export const ACTIVITY_CATALOG: Record<string, AppCatalog> = Object.fromEntries(CATALOGS.map((c) => [c.app, c]));
 export type { AppCatalog, KeyAction } from "../activity-logic";
