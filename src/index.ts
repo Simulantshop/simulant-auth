@@ -21,3 +21,7 @@ export {
   ROLES,
 } from "./permissions";
 export type { Role } from "./permissions";
+export { activityEvent, activityPresence } from "./activity-schema";
+export type { ActivityEvent, NewActivityEvent, ActivityPresence } from "./activity-schema";
+export { recordActivity, recordPresence } from "./activity";
+export type { RecordActivityInput, RecordPresenceInput } from "./activity";

@@ -13,7 +13,10 @@
     "./schema": "./src/schema.ts",
     "./db": "./src/db.ts",
     "./permissions": "./src/permissions.ts",
-    "./company": "./src/company.ts"
+    "./company": "./src/company.ts",
+    "./activity": "./src/activity.ts",
+    "./activity-logic": "./src/activity-logic.ts",
+    "./activity-catalog": "./src/activity-catalog/index.ts"
   },
   "scripts": {
     "test": "node --import tsx --test src/*.test.ts",

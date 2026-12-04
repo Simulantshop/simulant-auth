@@ -2,6 +2,7 @@ import { drizzle, type LibSQLDatabase } from "drizzle-orm/libsql";
 import { createClient } from "@libsql/client";
 import * as betterAuthSchema from "./schema";
 import * as auditSchema from "./audit-schema";
+import * as activitySchema from "./activity-schema";
 
 /**
  * Lazy DB initializer. The env check is deferred to first use so that
@@ -10,7 +11,7 @@ import * as auditSchema from "./audit-schema";
  * at build time. The env var is required at runtime and validated then.
  */
 
-const fullSchema = { ...betterAuthSchema, ...auditSchema };
+const fullSchema = { ...betterAuthSchema, ...auditSchema, ...activitySchema };
 
 let cachedDb: LibSQLDatabase<typeof fullSchema> | null = null;
 
