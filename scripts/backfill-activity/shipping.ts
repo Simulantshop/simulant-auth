@@ -10,6 +10,11 @@ import type { BackfillEvent, Extractor } from "./types";
  *   kun mail): kun når forsendelsen ikke kommer fra en butik via API'et
  *   (PrestaShop/Forhandler/Simulishop-synk), dvs. external_shop_type er null,
  *   eller annulleringen har UI'ets egen begrundelse.
+ * - PrestaShop: bm_simulant_labelsgenerator opretter/annullerer/returnerer
+ *   kun når en medarbejder klikker på ordresiden i back office, og sender
+ *   den indloggede medarbejders mail (created_by_email). Det er elevens egen
+ *   handling (samme som Console's elevaktivitet), så de tæller med.
+ *   Forhandler/Simulishop-synk opretter automatisk og tæller ikke.
  * Systemrækker (team_sync, billing, legacy_shop_linked) har ingen aktør og
  * kommer ikke med. organization_id er skolens Better-Auth org (aktivt team).
  */
@@ -36,25 +41,33 @@ function activityTarget(action: string, target: unknown) {
 }
 
 const UI_CANCEL_REASONS = ["Annulleret af bruger", "Bulk-annullering"];
+/** Klik i PrestaShop back office (bm_simulant_labelsgenerator). */
+const PS = "prestashop";
 
 export const shipping: Extractor = {
   app: "shipping",
   db: "shipping",
   async run(ctx) {
-    const rows = await ctx.q(
-      `select a.id, a.action, a.actor_user_id, a.actor_email, a.organization_id, a.target, a.created_at,
-              json_extract(a.metadata,'$.reason') as reason,
-              s.external_shop_type as shop_type, o.external_shop_type as orig_shop_type
-         from audit_logs a
-         left join shipments s on s.id = coalesce(json_extract(a.metadata,'$.shipmentId'), json_extract(a.metadata,'$.returnShipmentId'))
-         left join shipments o on o.id = s.return_of_shipment_id
-        where a.actor_user_id is not null
-           or (a.action = 'shipment.created' and s.id is not null and s.external_shop_type is null)
-           or (a.action = 'shipment.return_created' and s.id is not null and o.external_shop_type is null)
-           or (a.action = 'shipment.cancelled' and s.id is not null
-               and (s.external_shop_type is null or json_extract(a.metadata,'$.reason') in (?, ?)))`,
-      UI_CANCEL_REASONS,
-    );
+    // Sidevis (efter id): PrestaShop giver ~45k rækker, for meget til ét svar.
+    const rows: Record<string, unknown>[] = [];
+    for (let after = 0; ; ) {
+      const page = await ctx.q(
+        `select a.id, a.action, a.actor_user_id, a.actor_email, a.organization_id, a.target, a.created_at
+           from audit_logs a
+           left join shipments s on s.id = coalesce(json_extract(a.metadata,'$.shipmentId'), json_extract(a.metadata,'$.returnShipmentId'))
+           left join shipments o on o.id = s.return_of_shipment_id
+          where a.id > ? and (a.actor_user_id is not null
+             or (a.action = 'shipment.created' and s.id is not null and (s.external_shop_type is null or s.external_shop_type = ?))
+             or (a.action = 'shipment.return_created' and s.id is not null and (o.external_shop_type is null or o.external_shop_type = ?))
+             or (a.action = 'shipment.cancelled' and s.id is not null
+                 and (s.external_shop_type is null or s.external_shop_type = ? or json_extract(a.metadata,'$.reason') in (?, ?))))
+          order by a.id limit 5000`,
+        [after, PS, PS, PS, ...UI_CANCEL_REASONS],
+      );
+      rows.push(...page);
+      if (page.length < 5000) break;
+      after = Number(page[page.length - 1].id);
+    }
     const out: BackfillEvent[] = [];
     for (const r of rows) {
       const action = toActivityAction(String(r.action));

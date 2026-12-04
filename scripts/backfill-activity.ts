@@ -221,7 +221,14 @@ async function main() {
   const fs = statfsSync(dir);
   const freeGb = (fs.bavail * fs.bsize) / 1e9;
   if (freeGb < 1) throw new Error(`for lidt fri plads i ${dir}: ${freeGb.toFixed(1)} GB`);
-  const all = await query("auth", "select * from activity_event order by id");
+  // Sidevis: hele tabellen er for stor til ét HTTP-svar.
+  const all: Row[] = [];
+  for (let after = 0; ; ) {
+    const page = await query("auth", "select * from activity_event where id > ? order by id limit 5000", [after]);
+    all.push(...page);
+    if (page.length < 5000) break;
+    after = Number(page[page.length - 1].id);
+  }
   const stamp = new Date().toISOString().replace(/[-:]/g, "").replace(/\.\d+Z$/, "Z");
   const file = `${dir}/activity_event-${stamp}.json`;
   writeFileSync(file, JSON.stringify(all));
