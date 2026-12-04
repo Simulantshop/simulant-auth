@@ -7,12 +7,25 @@
 //   - centreret, når trinnet ikke har et mål.
 // Regler og beregning: ./onboarding-tour-layout.ts (testet). Brug sammen med
 // TOUR_FRAME_PROVIDER_PROPS på <NextStep> (rammen ruller selv og tegner ingen pil).
+//
+// `useTourRoutes` (nederst) lader rundturen skifte side pr. trin (`route` på trinnet): siden
+// åbnes med appens router, målet afventes (højst 4 s), og findes det ikke, vises trinnet
+// centreret. Regler: ./onboarding-tour.ts (planTourStep, isOnRoute, waitForTourTarget; testet).
 
 import * as React from "react";
 import { createPortal } from "react-dom";
 import {
+  TOUR_ROUTE_SETTLE_MS,
+  TOUR_ROUTE_TIMEOUT_MS,
+  isOnRoute,
+  planTourStep,
+  waitForTourTarget,
+  type ForcedStepMeta,
+} from "./onboarding-tour";
+import {
   TOUR_MENU_NOTE_DA,
   TOUR_SHEET_QUERY,
+  resolveStepTarget,
   floatScrollBy,
   isUsableRect,
   placeFloatingCard,
@@ -368,4 +381,227 @@ export function TourCardFrame({ selector, side, stepKey, menuNote, children }: T
     </div>,
     document.body,
   );
+}
+
+// ── Sideskift pr. trin ──────────────────────────────────────────────────────────────────────
+
+/** Den del af nextstepjs' `useNextStep()`, rundturen bruger. Send hele `useNextStep()` ind. */
+export interface TourNextStepApi {
+  currentStep: number;
+  isNextStepVisible: boolean;
+  setCurrentStep: (step: number, delay?: number) => void;
+  startNextStep: (tourName: string) => void;
+}
+
+/** Trin som `useTourRoutes` læser dem (ForcedStep opfylder det). */
+export interface RoutedTourStep {
+  selector?: string;
+  route?: string;
+  side?: unknown;
+  forced?: ForcedStepMeta;
+  menuNote?: boolean;
+}
+
+/** Kortets props, som `useTourRoutes` overtager (nextstepjs' CardComponentProps opfylder det). */
+export interface RoutedCardProps {
+  currentStep: number;
+  nextStep: () => void;
+  prevStep: () => void;
+}
+
+export interface TourRoutesOptions<T extends { tour: string; steps: readonly RoutedTourStep[] }, P extends RoutedCardProps> {
+  /** Rundturen med selektorer som skrevet (afgøres pr. trin, når trinnet bliver aktivt). */
+  tour: T;
+  /** `useNextStep()` fra nextstepjs. */
+  nextstep: TourNextStepApi;
+  /** Klientside-navigation, fx `(url) => router.push(url)` (ingen fuld genindlæsning). */
+  navigate: (url: string) => void;
+  /** Appens kort. Brug `routes.card` som `cardComponent`: Næste/Tilbage går så via sideskiftet. */
+  card: React.ComponentType<P>;
+  /**
+   * Menuknap til mål i en sammenklappet mobilmenu (funktion = afgøres pr. trin, fx via matchMedia).
+   * Bruges kun for trin uden `route` (trin med route peger på et element på siden).
+   */
+  menuToggle?: string | (() => string | undefined);
+  /** Standard `isVisibleTourTarget`. */
+  isVisible?: (selector: string) => boolean;
+  /** Højst så længe ventes på målet efter et sideskift (standard 4000 ms). */
+  timeoutMs?: number;
+  /** Giv op før tid, når siden har stået stille så længe uden mål (standard 1200 ms; 0 = aldrig). */
+  settleMs?: number;
+}
+
+export interface TourRoutes<T, P> {
+  /** Til `<NextStep steps={routes.tours}>`: det aktive trin har sit mål afgjort. */
+  tours: T[];
+  /** Til `<NextStep cardComponent={routes.card}>`. Stabil mellem renders. */
+  card: React.ComponentType<P>;
+  /** Start rundturen fra første trin (i stedet for `startNextStep`); åbner første trins side. */
+  start: () => void;
+  /** Gå til et trin (åbner trinnets side). Efter sidste trin kaldes `complete`. */
+  goTo: (index: number, complete?: () => void) => void;
+  /** Et sideskift er i gang (kortet kan vise det; se også `useTourRoutePending`). */
+  pending: boolean;
+}
+
+const PendingContext = React.createContext(false);
+
+/** Er rundturen ved at åbne næste trins side? Kan bruges i kortet til at vise "Åbner siden …". */
+export function useTourRoutePending(): boolean {
+  return React.useContext(PendingContext);
+}
+
+function createPendingStore() {
+  let value = false;
+  const listeners = new Set<() => void>();
+  return {
+    get: () => value,
+    set(next: boolean) {
+      if (next === value) return;
+      value = next;
+      for (const l of listeners) l();
+    },
+    subscribe(l: () => void) {
+      listeners.add(l);
+      return () => listeners.delete(l);
+    },
+  };
+}
+
+function currentLocation() {
+  return { pathname: window.location.pathname, search: window.location.search };
+}
+
+/**
+ * Rundtur med sideskift pr. trin. Næste/Tilbage i kortet (via `routes.card`) åbner trinnets
+ * `route` med `navigate`, venter på målet og viser så trinnet – med målet fremhævet, eller
+ * centreret hvis målet ikke kom inden for `timeoutMs`. Lukkes rundturen undervejs, afbrydes
+ * ventetiden (trinnet åbner ikke igen). Sidste trin ("Næste: <system>") kalder nextstepjs' egen
+ * nextStep (onComplete). Sæt `<NextStep steps={routes.tours} cardComponent={routes.card}>`.
+ */
+export function useTourRoutes<T extends { tour: string; steps: readonly RoutedTourStep[] }, P extends RoutedCardProps>(
+  opts: TourRoutesOptions<T, P>,
+): TourRoutes<T, P> {
+  const optsRef = React.useRef(opts);
+  React.useLayoutEffect(() => {
+    optsRef.current = opts;
+  });
+  const [patch, setPatch] = React.useState<{ index: number; step: RoutedTourStep } | null>(null);
+  const token = React.useRef(0);
+  const store = React.useMemo(createPendingStore, []);
+  const pending = React.useSyncExternalStore(store.subscribe, store.get, () => false);
+  const visible = opts.nextstep.isNextStepVisible;
+
+  // Lukket undervejs: afbryd ventetiden.
+  React.useEffect(() => {
+    if (visible) return;
+    token.current++;
+    store.set(false);
+  }, [visible, store]);
+
+  const show = React.useCallback(
+    async (to: number, mode: "start" | "step", complete?: () => void) => {
+      const o = optsRef.current;
+      const mine = ++token.current;
+      const plan = planTourStep({ steps: o.tour.steps, to, location: currentLocation() });
+      if (plan.kind === "none") return;
+      if (plan.kind === "complete") {
+        store.set(false);
+        complete?.();
+        return;
+      }
+      const isVisible = o.isVisible ?? isVisibleTourTarget;
+      if (plan.navigate) {
+        const route = plan.navigate;
+        const selector = o.tour.steps[to]?.selector;
+        store.set(true);
+        try {
+          o.navigate(route);
+        } catch {
+          // Navigationen fejlede: ventetiden løber ud, og trinnet vises centreret.
+        }
+        let lastChange = Date.now();
+        let arrived = 0;
+        const settleMs = o.settleMs ?? TOUR_ROUTE_SETTLE_MS;
+        await waitForTourTarget({
+          ready: () => isOnRoute(currentLocation(), route) && (!selector || isVisible(selector)),
+          settled: () => {
+            if (!settleMs || !isOnRoute(currentLocation(), route)) return false;
+            const now = Date.now();
+            if (!arrived) arrived = now;
+            return now - Math.max(arrived, lastChange) >= settleMs;
+          },
+          timeoutMs: o.timeoutMs ?? TOUR_ROUTE_TIMEOUT_MS,
+          subscribe: (wake) => {
+            const mo = new MutationObserver(() => {
+              lastChange = Date.now();
+              wake();
+            });
+            mo.observe(document.body, { childList: true, subtree: true });
+            return () => mo.disconnect();
+          },
+        });
+        if (mine !== token.current) return;
+        store.set(false);
+      }
+      const latest = optsRef.current;
+      const step = latest.tour.steps[to];
+      if (!step) return;
+      // Menuknappen kun for trin uden side: et trin med route peger på et element på siden, ikke i
+      // menuen. Mangler det (tom liste, rettighed), vises trinnet centreret uden menunote.
+      const menuToggle = step.route
+        ? undefined
+        : typeof latest.menuToggle === "function" ? latest.menuToggle() : latest.menuToggle;
+      setPatch({ index: to, step: resolveStepTarget(step, { isVisible, menuToggle }) });
+      if (mode === "start") latest.nextstep.startNextStep(latest.tour.tour);
+      else latest.nextstep.setCurrentStep(to);
+    },
+    [store],
+  );
+
+  const start = React.useCallback(() => void show(0, "start"), [show]);
+  const goTo = React.useCallback((index: number, complete?: () => void) => void show(index, "step", complete), [show]);
+
+  const tours = React.useMemo(() => {
+    const steps = opts.tour.steps.map((step, i) => {
+      if (!patch || patch.index !== i) return step;
+      // Afgjort mål for det aktive trin; resten af trinnet følger rundturen (fx nyt sprog).
+      const { selector: _s, side: _side, menuNote: _m, ...rest } = step;
+      const { selector, side, menuNote } = patch.step;
+      return {
+        ...rest,
+        ...(selector ? { selector } : {}),
+        ...(side !== undefined ? { side } : {}),
+        ...(menuNote ? { menuNote } : {}),
+      };
+    });
+    return [{ ...opts.tour, steps } as T];
+  }, [opts.tour, patch]);
+
+  const goToRef = React.useRef(goTo);
+  React.useLayoutEffect(() => {
+    goToRef.current = goTo;
+  });
+  const Inner = opts.card;
+  const innerRef = React.useRef(Inner);
+  React.useLayoutEffect(() => {
+    innerRef.current = Inner;
+  });
+  const card = React.useMemo(() => {
+    function RoutedCard(props: P) {
+      const isPending = React.useSyncExternalStore(store.subscribe, store.get, () => false);
+      const Card = innerRef.current;
+      const { currentStep, nextStep } = props;
+      const next = React.useCallback(() => goToRef.current(currentStep + 1, nextStep), [currentStep, nextStep]);
+      const prev = React.useCallback(() => goToRef.current(currentStep - 1), [currentStep]);
+      return (
+        <PendingContext.Provider value={isPending}>
+          <Card {...props} nextStep={next} prevStep={prev} />
+        </PendingContext.Provider>
+      );
+    }
+    return RoutedCard as React.ComponentType<P>;
+  }, [store]);
+
+  return { tours, card, start, goTo, pending };
 }

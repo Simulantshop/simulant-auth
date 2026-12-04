@@ -218,22 +218,33 @@ export function chooseTourTarget(input: {
 }
 
 /**
+ * Ét trins mål lige nu: uændret, når målet er synligt; flyttet til menuknappen med
+ * `menuNote: true` (side "bottom"), når målet ligger i en sammenklappet mobilmenu; ellers uden
+ * selector (centreret). Bruges af `resolveTourTargets` og pr. trin af `useTourRoutes`.
+ */
+export function resolveStepTarget<S extends { selector?: string }>(
+  step: S,
+  opts: { isVisible: (selector: string) => boolean; menuToggle?: string },
+): S & { menuNote?: boolean } {
+  if (!step.selector) return step;
+  const pick = chooseTourTarget({ selector: step.selector, menuToggle: opts.menuToggle, isVisible: opts.isVisible });
+  if (pick.selector && !pick.viaMenu) return step;
+  const { selector: _old, ...rest } = step as S & { side?: unknown };
+  if (pick.selector) return { ...rest, selector: pick.selector, side: "bottom", menuNote: true } as S & { menuNote?: boolean };
+  return rest as S;
+}
+
+/**
  * Som `resolveMissingTargets`, men et skjult mål flyttes til menuknappen (når den er synlig) i
  * stedet for at blive fjernet. Trinnet får `menuNote: true`, så kortet kan sige, hvad menuen har.
- * Kald lige før `startNextStep`.
+ * Kald lige før `startNextStep`. Rundture med `route` på trinene: brug `useTourRoutes`, som
+ * afgør målet pr. trin, når siden er skiftet (målene på andre sider findes ikke ved start).
  */
 export function resolveTourTargets<T extends { steps: readonly { selector?: string }[] }>(
   tour: T,
   opts: { isVisible: (selector: string) => boolean; menuToggle?: string },
 ): T {
-  const steps = tour.steps.map((step) => {
-    if (!step.selector) return step;
-    const pick = chooseTourTarget({ selector: step.selector, menuToggle: opts.menuToggle, isVisible: opts.isVisible });
-    if (pick.selector && !pick.viaMenu) return step;
-    const { selector: _old, ...rest } = step as typeof step & { side?: unknown };
-    if (pick.selector) return { ...rest, selector: pick.selector, side: "bottom", menuNote: true };
-    return rest;
-  });
+  const steps = tour.steps.map((step) => resolveStepTarget(step, opts));
   return { ...tour, steps } as T;
 }
 
