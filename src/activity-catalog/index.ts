@@ -6,8 +6,9 @@
  */
 import type { AppCatalog } from "../activity-logic";
 import { nordbank } from "./nordbank";
+import { task } from "./task";
 
-const CATALOGS: AppCatalog[] = [nordbank];
+const CATALOGS: AppCatalog[] = [nordbank, task];
 
 export const ACTIVITY_CATALOG: Record<string, AppCatalog> = Object.fromEntries(CATALOGS.map((c) => [c.app, c]));
 export type { AppCatalog, KeyAction } from "../activity-logic";
