@@ -11,11 +11,12 @@ import { task } from "./task";
 import { shipping } from "./shipping";
 import { simulishop } from "./simulishop";
 import { skat } from "./skat";
+import { simdesk } from "./simdesk";
 import { klaviyo } from "./klaviyo";
 import { insurance } from "./insurance";
 import { salary } from "./salary";
 
-const CATALOGS: AppCatalog[] = [nordbank, task, expense, shipping, simulishop, skat, klaviyo, insurance, salary];
+const CATALOGS: AppCatalog[] = [nordbank, task, expense, shipping, simulishop, skat, klaviyo, insurance, salary, simdesk];
 
 export const ACTIVITY_CATALOG: Record<string, AppCatalog> = Object.fromEntries(CATALOGS.map((c) => [c.app, c]));
 export type { AppCatalog, KeyAction } from "../activity-logic";
