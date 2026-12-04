@@ -21,7 +21,8 @@ import { virk } from "./virk";
 import { nemrefusion } from "./nemrefusion";
 import { simsign } from "./simsign";
 import { forhandler } from "./forhandler";
-const CATALOGS: AppCatalog[] = [nordbank, task, expense, shipping, simulishop, skat, klaviyo, insurance, salary, simdesk, pos, virk, nemrefusion, simsign, forhandler];
+import { teachbase } from "./teachbase";
+const CATALOGS: AppCatalog[] = [nordbank, task, expense, shipping, simulishop, skat, klaviyo, insurance, salary, simdesk, pos, virk, nemrefusion, simsign, forhandler, teachbase];
 
 export const ACTIVITY_CATALOG: Record<string, AppCatalog> = Object.fromEntries(CATALOGS.map((c) => [c.app, c]));
 export type { AppCatalog, KeyAction } from "../activity-logic";
