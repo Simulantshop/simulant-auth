@@ -36,8 +36,10 @@ test("rangliste udelader inaktive og deler placering ved lige point", () => {
   assert.deepEqual(lb.inactive.map((r) => r.userId), ["d"]);
 });
 
-test("presence: nyt minut først efter 60 s", () => {
-  assert.equal(countsAsNewMinute(now - 59_000, now), false);
+test("presence: nyt minut ved ca. 60 s (55 s tolerance for drift)", () => {
+  assert.equal(countsAsNewMinute(now - 30_000, now), false);
+  assert.equal(countsAsNewMinute(now - 54_999, now), false);
+  assert.equal(countsAsNewMinute(now - 59_000, now), true);
   assert.equal(countsAsNewMinute(now - 60_000, now), true);
 });
 

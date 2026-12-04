@@ -9,7 +9,7 @@
 import { and, desc, eq, gte, sql } from "drizzle-orm";
 import { db } from "./db";
 import { activityEvent, activityPresence, type ActivityEvent } from "./activity-schema";
-import { ACTION_PATTERN, danishDay, sanitizeMetadata, type UserAppStats } from "./activity-logic";
+import { ACTION_PATTERN, PRESENCE_MIN_GAP_MS, danishDay, sanitizeMetadata, type UserAppStats } from "./activity-logic";
 
 export interface RecordActivityInput {
   app: string;
@@ -58,7 +58,7 @@ export interface RecordPresenceInput {
   organizationId?: string | null;
 }
 
-/** Tæller ét minut, hvis det forrige signal er ≥ 60 s gammelt. */
+/** Tæller ét minut, hvis det forrige talte signal er ≥ ca. 60 s gammelt (PRESENCE_MIN_GAP_MS). */
 export async function recordPresence(input: RecordPresenceInput, now: number = Date.now()): Promise<void> {
   try {
     if (!input.userId || !input.app) return;
@@ -71,8 +71,8 @@ export async function recordPresence(input: RecordPresenceInput, now: number = D
       .onConflictDoUpdate({
         target: [activityPresence.userId, activityPresence.organizationId, activityPresence.app, activityPresence.day],
         set: {
-          minutes: sql`case when ${now} - ${activityPresence.lastSeenAt} >= 60000 then ${activityPresence.minutes} + 1 else ${activityPresence.minutes} end`,
-          lastSeenAt: sql`case when ${now} - ${activityPresence.lastSeenAt} >= 60000 then ${now} else ${activityPresence.lastSeenAt} end`,
+          minutes: sql`case when ${now} - ${activityPresence.lastSeenAt} >= ${PRESENCE_MIN_GAP_MS} then ${activityPresence.minutes} + 1 else ${activityPresence.minutes} end`,
+          lastSeenAt: sql`case when ${now} - ${activityPresence.lastSeenAt} >= ${PRESENCE_MIN_GAP_MS} then ${now} else ${activityPresence.lastSeenAt} end`,
         },
       });
   } catch (err) {

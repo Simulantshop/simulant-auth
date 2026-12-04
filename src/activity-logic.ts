@@ -112,9 +112,16 @@ export function danishDay(ts: number): string {
   return new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Copenhagen" }).format(new Date(ts));
 }
 
+/**
+ * Mindste afstand mellem to presence-signaler, der tæller hver sit minut.
+ * Lidt under 60 s, så et klientur, der pinger hvert 60. sekund, ikke mister
+ * hvert andet minut på grund af netværksforsinkelse og timer-drift.
+ */
+export const PRESENCE_MIN_GAP_MS = 55_000;
+
 /** Tæller et presence-signal som et nyt minut? */
 export function countsAsNewMinute(lastSeenAt: number, now: number): boolean {
-  return now - lastSeenAt >= 60_000;
+  return now - lastSeenAt >= PRESENCE_MIN_GAP_MS;
 }
 
 const SECRET_KEY = /pass|secret|token|cvv|cvc|pan|card_?number|kortnummer|cpr|iban|pin/i;
