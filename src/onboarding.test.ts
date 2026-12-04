@@ -5,6 +5,8 @@ import {
   JOURNEY_SYSTEMS,
   isSystemDone,
   isValidSystemSlug,
+  journeySystemName,
+  localizeJourneySystem,
   journeyStatus,
   parseLiveSystems,
   nextSystemAfter,
@@ -12,6 +14,10 @@ import {
   type OnboardingProgress,
 } from "./onboarding";
 import {
+  FORCED_CARD_LABELS_DA,
+  FORCED_CARD_LABELS_EN,
+  FORCED_TOUR_LABELS_DA,
+  FORCED_TOUR_LABELS_EN,
   FORCED_TOUR_PROVIDER_PROPS,
   buildForcedTour,
   forcedCardModel,
@@ -232,4 +238,29 @@ test("Simulishop follows Forhandler and Nordbank in a student's journey", () => 
   const j = onboardingJourney({ role: "student", enabledSystems: ["virk", "nordbank", "forhandler", "pos"] }).map((s) => s.slug);
   assert.deepEqual(j, ["my", "virk", "nordbank", "forhandler", "simulishop", "pos", "insights"]);
   assert.equal(onboardingJourney({ role: "student", enabledSystems: ["nordbank"] }).some((s) => s.slug === "simulishop"), false);
+});
+
+test("English: card labels, close labels and Next title come from the English set", () => {
+  const nordbank = JOURNEY_SYSTEMS.find((s) => s.slug === "nordbank")!;
+  const m = forcedCardModel({ step: { forced: { kind: "step", next: null } }, currentStep: 0, totalSteps: 3, locale: "en" });
+  assert.deepEqual([m.progressLabel, m.primaryLabel, m.closeLabel], ["Step 1 of 3", "Next", "Close – continue later"]);
+  assert.equal(forcedCardModel({ step: { forced: { kind: "next", next: nordbank } }, currentStep: 2, totalSteps: 3, locale: "en" }).primaryLabel, "Continue to Nordbank");
+  assert.equal(forcedCardModel({ step: { forced: { kind: "next", next: JOURNEY_HOME } }, currentStep: 2, totalSteps: 3, locale: "en" }).primaryLabel, "Back to My Simulant");
+  assert.equal(forcedCardModel({ step: { forced: { kind: "next", next: null } }, currentStep: 2, totalSteps: 3, locale: "en" }).primaryLabel, "Finish the tour");
+  const tour = buildForcedTour({ tour: "t", steps: [{ title: "a", content: "b" }], next: nordbank, locale: "en" });
+  assert.equal(tour.steps.at(-1)!.title, "Next: Nordbank");
+  // Ukendt sprog = dansk.
+  assert.equal(forcedCardModel({ step: undefined, currentStep: 0, totalSteps: 2, locale: "de" }).primaryLabel, "Næste");
+});
+
+test("English and Danish label sets have the same keys; system names exist in both languages", () => {
+  assert.deepEqual(Object.keys(FORCED_TOUR_LABELS_EN).sort(), Object.keys(FORCED_TOUR_LABELS_DA).sort());
+  assert.deepEqual(Object.keys(FORCED_CARD_LABELS_EN).sort(), Object.keys(FORCED_CARD_LABELS_DA).sort());
+  for (const s of JOURNEY_SYSTEMS) {
+    assert.ok(journeySystemName(s.slug, "da").length > 0);
+    assert.ok(journeySystemName(s.slug, "en").length > 0);
+    assert.equal(localizeJourneySystem(s, "en").url, s.url);
+  }
+  assert.equal(journeySystemName("docs", "en"), "Manual");
+  assert.equal(localizeJourneySystem(null, "en"), null);
 });
