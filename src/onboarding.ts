@@ -66,6 +66,34 @@ const ENTRIES: readonly JourneyEntry[] = [
   { slug: "insights", name: "Insights", url: "https://insights.simulant.shop", entitlement: null, requiresAnySystem: true },
 ];
 
+/** Sprog for rejsens tekster (samme som @simulant/i18n: dansk standard, engelsk oversættelse). */
+export type JourneyLocale = "da" | "en";
+
+/**
+ * Engelske navne på systemer, hvor navnet ikke er et produktnavn. Systemnavnene er i dag
+ * produktnavne og hedder det samme på begge sprog; mangler et slug her, bruges det danske navn.
+ */
+const NAMES_EN: Readonly<Record<string, string>> = {
+  docs: "Manual",
+};
+
+/** Systemets navn på det valgte sprog (ukendt slug = slug). */
+export function journeySystemName(slug: string, locale: JourneyLocale | string | null | undefined = "da"): string {
+  const entry = ENTRIES.find((e) => e.slug === slug);
+  if (locale === "en" && NAMES_EN[slug]) return NAMES_EN[slug];
+  return entry?.name ?? slug;
+}
+
+/** Systemet med navnet på det valgte sprog (fx til "Next: <system>"). null forbliver null. */
+export function localizeJourneySystem<T extends JourneySystem | null>(
+  system: T,
+  locale: JourneyLocale | string | null | undefined,
+): T {
+  if (!system) return system;
+  const name = ENTRIES.some((e) => e.slug === system.slug) ? journeySystemName(system.slug, locale) : system.name;
+  return { ...system, name } as T;
+}
+
 /** Startsiden for rejsen. */
 export const JOURNEY_HOME: JourneySystem = { slug: "my", name: "My Simulant", url: "https://my.simulant.shop" };
 

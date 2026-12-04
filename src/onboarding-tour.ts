@@ -26,7 +26,7 @@
 //        navigate: url => location.assign(url) })} />
 //   MyCard bruger forcedCardModel(props) til tekster og knapper; luk-knappen (model.closeLabel) kalder skipTour.
 
-import { JOURNEY_HOME, type JourneySystem } from "./onboarding";
+import { JOURNEY_HOME, localizeJourneySystem, type JourneyLocale, type JourneySystem } from "./onboarding";
 
 type Side =
   | "top" | "bottom" | "left" | "right"
@@ -100,6 +100,58 @@ export const FORCED_TOUR_LABELS_DA: ForcedTourLabels = {
   closeHint: "Rundturen er ikke gennemført. Den starter igen næste gang, du åbner systemet.",
 };
 
+export const FORCED_TOUR_LABELS_EN: ForcedTourLabels = {
+  nextTitle: (s) => `Next: ${localizeJourneySystem(s, "en").name}`,
+  nextBody: (s) =>
+    s.slug === JOURNEY_HOME.slug
+      ? "This tour is complete. Go back to My Simulant to see which systems are left."
+      : `This tour is complete. The next system in your tour is ${localizeJourneySystem(s, "en").name}.`,
+  doneTitle: "The tour is complete",
+  doneBody: "You have been through all your systems. You can always see the tour again from the user menu.",
+  close: "Close – continue later",
+  closeHint: "The tour is not completed. It starts again the next time you open the system.",
+};
+
+/** Rundturens fælles tekster på det valgte sprog (alt andet end "en" = dansk). */
+export function forcedTourLabels(locale: JourneyLocale | string | null | undefined): ForcedTourLabels {
+  return locale === "en" ? FORCED_TOUR_LABELS_EN : FORCED_TOUR_LABELS_DA;
+}
+
+/** Tekster på kortets knapper og fremdrift. */
+export interface ForcedCardLabels {
+  next: string;
+  back: string;
+  finish: string;
+  /** "Fortsæt til <system>". */
+  continueTo: (system: JourneySystem) => string;
+  backToMy: string;
+  /** "Trin 2 af 5". */
+  progress: (step: number, total: number) => string;
+}
+
+export const FORCED_CARD_LABELS_DA: ForcedCardLabels = {
+  next: "Næste",
+  back: "Tilbage",
+  finish: "Afslut rundturen",
+  continueTo: (s) => `Fortsæt til ${s.name}`,
+  backToMy: "Tilbage til My Simulant",
+  progress: (step, total) => `Trin ${step} af ${total}`,
+};
+
+export const FORCED_CARD_LABELS_EN: ForcedCardLabels = {
+  next: "Next",
+  back: "Back",
+  finish: "Finish the tour",
+  continueTo: (s) => `Continue to ${localizeJourneySystem(s, "en").name}`,
+  backToMy: "Back to My Simulant",
+  progress: (step, total) => `Step ${step} of ${total}`,
+};
+
+/** Kortets tekster på det valgte sprog (alt andet end "en" = dansk). */
+export function forcedCardLabels(locale: JourneyLocale | string | null | undefined): ForcedCardLabels {
+  return locale === "en" ? FORCED_CARD_LABELS_EN : FORCED_CARD_LABELS_DA;
+}
+
 /** Bygger en tvungen rundtur: tvungne flag på alle trin + afsluttende "Næste"-trin. */
 export function buildForcedTour<C>(opts: {
   tour: string;
@@ -107,10 +159,12 @@ export function buildForcedTour<C>(opts: {
   /** Næste system i rejsen (fx `nextSystemAfter(...)`), null når rejsen er slut. */
   next: JourneySystem | null;
   labels?: ForcedTourLabels;
+  /** Sprog for de fælles tekster, når `labels` udelades (standard dansk). */
+  locale?: JourneyLocale | string | null;
   /** Indhold på det afsluttende trin; standard er en kort tekst. */
   nextContent?: (next: JourneySystem | null, body: string) => C;
 }): ForcedTour<C> {
-  const labels = opts.labels ?? FORCED_TOUR_LABELS_DA;
+  const labels = opts.labels ?? forcedTourLabels(opts.locale);
   const steps: ForcedStep<C>[] = opts.steps.map((s) => ({
     icon: s.icon ?? null,
     title: s.title,
@@ -280,22 +334,25 @@ export function forcedCardModel(props: {
   currentStep: number;
   totalSteps: number;
   labels?: Pick<ForcedTourLabels, "close" | "closeHint">;
+  /** Sprog for knapper og fremdrift (standard dansk). `labels` vinder for luk-knappen. */
+  locale?: JourneyLocale | string | null;
 }): ForcedCardModel {
-  const labels = props.labels ?? FORCED_TOUR_LABELS_DA;
+  const labels = props.labels ?? forcedTourLabels(props.locale);
+  const card = forcedCardLabels(props.locale);
   const total = Math.max(1, props.totalSteps);
   const index = Math.min(Math.max(0, props.currentStep), total - 1);
   const isLast = index === total - 1;
   const meta = props.step?.forced;
-  let primaryLabel = "Næste";
+  let primaryLabel = card.next;
   if (isLast) {
     if (meta?.kind === "next" && meta.next) {
-      primaryLabel = meta.next.slug === JOURNEY_HOME.slug ? "Tilbage til My Simulant" : `Fortsæt til ${meta.next.name}`;
+      primaryLabel = meta.next.slug === JOURNEY_HOME.slug ? card.backToMy : card.continueTo(meta.next);
     } else {
-      primaryLabel = "Afslut rundturen";
+      primaryLabel = card.finish;
     }
   }
   return {
-    progressLabel: `Trin ${index + 1} af ${total}`,
+    progressLabel: card.progress(index + 1, total),
     progress: (index + 1) / total,
     canGoBack: index > 0,
     isLast,
