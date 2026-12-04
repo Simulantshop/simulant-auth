@@ -1,0 +1,168 @@
+// Fælles onboarding-rejse for Simulant. Ren logik uden IO og uden server-only, så modulet
+// kan bruges både på serveren og i klienten (`@simulant/auth/onboarding`).
+//
+// Regler (ejeren, 4/12-2026):
+//   - Alle nye brugere og alle, der ikke har brugt et system før, skal igennem en tvungen rundtur.
+//   - Rejsen starter altid i My Simulant og fortsætter system for system.
+//   - Et system er kun set, når rundturen er gennemført (completed), aldrig når den er startet.
+//
+// Hvilke systemer en bruger skal igennem afhænger af rollen og af, hvilke apps skolen har slået
+// til i Console (org.metadata.entitlements; slugs fra Consoles APP_CATALOG i src/lib/apps.ts).
+
+import type { Role } from "./permissions";
+
+export interface JourneySystem {
+  /** Slug som i Consoles APP_CATALOG og org.metadata.entitlements ("my" og "console" er altid til stede). */
+  slug: string;
+  name: string;
+  url: string;
+}
+
+const STAFF_ROLES: readonly Role[] = ["superadmin", "workspace_admin", "student_manager"];
+const TEACHER_ROLES: readonly Role[] = ["superadmin", "workspace_admin"];
+
+/**
+ * Alle systemer, der kan indgå i rejsen, i den rækkefølge de vises. Navne og adresser følger
+ * Consoles APP_CATALOG. Kræver `entitlement` ikke noget, er systemet altid med (My, Console).
+ * `roles` begrænser systemet til bestemte roller (samme regler som i My og velkomstmailen:
+ * Console for lærere og elevansvarlige, Teachbase kun for lærere og superadmins).
+ */
+interface JourneyEntry extends JourneySystem {
+  entitlement: string | null;
+  roles?: readonly Role[];
+}
+
+const ENTRIES: readonly JourneyEntry[] = [
+  { slug: "my", name: "My Simulant", url: "https://my.simulant.shop", entitlement: null },
+  { slug: "console", name: "Console", url: "https://console.simulant.shop", entitlement: null, roles: STAFF_ROLES },
+  { slug: "teachbase", name: "Teachbase", url: "https://teachbase.simulant.shop", entitlement: "teachbase", roles: TEACHER_ROLES },
+  { slug: "task", name: "Task", url: "https://task.simulant.shop", entitlement: "task" },
+  { slug: "docs", name: "Manual", url: "https://manual.simulant.shop", entitlement: "docs" },
+  { slug: "virk", name: "Virk", url: "https://virk.simulant.shop", entitlement: "virk" },
+  { slug: "nordbank", name: "Nordbank", url: "https://nordbank.simulant.shop", entitlement: "nordbank" },
+  // Forhandler åbnes via My Simulants liste over skolens butikker (samme mål som app-kortet i My).
+  { slug: "forhandler", name: "Forhandler", url: "https://my.simulant.shop/forhandlere", entitlement: "forhandler" },
+  { slug: "pos", name: "SimPOS", url: "https://pos.simulant.shop", entitlement: "pos" },
+  { slug: "shipping", name: "Shipping", url: "https://shipping.simulant.shop", entitlement: "shipping" },
+  { slug: "expense", name: "Expense", url: "https://expense.simulant.shop", entitlement: "expense" },
+  { slug: "salary", name: "Salary", url: "https://salary.simulant.shop", entitlement: "salary" },
+  { slug: "skat", name: "SKAT", url: "https://skat.simulant.shop", entitlement: "skat" },
+  { slug: "nemrefusion", name: "NemRefusion", url: "https://nemrefusion.simulant.shop", entitlement: "nemrefusion" },
+  { slug: "efforsikring", name: "EF Forsikring", url: "https://forsikring.simulant.shop", entitlement: "efforsikring" },
+  { slug: "simsign", name: "SimSign", url: "https://simsign.simulant.shop", entitlement: "simsign" },
+  { slug: "simdesk", name: "Simdesk", url: "https://simdesk.simulant.shop", entitlement: "simdesk" },
+  { slug: "klaviyo", name: "Klaviyo", url: "https://klaviyo.simulant.shop", entitlement: "klaviyo" },
+];
+
+/** Startsiden for rejsen. */
+export const JOURNEY_HOME: JourneySystem = { slug: "my", name: "My Simulant", url: "https://my.simulant.shop" };
+
+/** Alle systemer, der kan indgå i rejsen (uden rolle-/skolefilter), i rækkefølge. */
+export const JOURNEY_SYSTEMS: readonly JourneySystem[] = ENTRIES.map(({ slug, name, url }) => ({ slug, name, url }));
+
+const SYSTEM_SLUG = /^[a-z0-9][a-z0-9-]{0,39}$/;
+
+/** Gyldigt system-slug til lagring (også systemer, der endnu ikke er i rejsen, fx en butik). */
+export function isValidSystemSlug(system: unknown): system is string {
+  return typeof system === "string" && SYSTEM_SLUG.test(system);
+}
+
+function asRole(role: string | null | undefined): Role {
+  return role === "superadmin" || role === "workspace_admin" || role === "student_manager" ? role : "student";
+}
+
+export interface JourneyInput {
+  /** Rollen i den aktive skole (ukendt eller tom = student). */
+  role: string | null | undefined;
+  /** Skolens aktive apps (org.metadata.entitlements). Arkiverede skoler: send []. */
+  enabledSystems: readonly string[] | null | undefined;
+}
+
+/** De systemer brugeren skal igennem, i rækkefølge. My Simulant er altid først. */
+export function onboardingJourney(input: JourneyInput): JourneySystem[] {
+  const role = asRole(input.role);
+  const enabled = new Set(input.enabledSystems ?? []);
+  return ENTRIES.filter(
+    (e) => (e.entitlement === null || enabled.has(e.entitlement)) && (!e.roles || e.roles.includes(role)),
+  ).map(({ slug, name, url }) => ({ slug, name, url }));
+}
+
+export interface OnboardingProgress {
+  system: string;
+  startedAt: Date;
+  completedAt: Date | null;
+  version: number;
+}
+
+/** Hvilken version af hver rundtur der kræves (standard 1). Hæves, når en rundtur ændres meget. */
+export type RequiredVersions = Readonly<Record<string, number>>;
+
+/** Er systemets rundtur gennemført i mindst den krævede version? Startet tæller ikke. */
+export function isSystemDone(
+  progress: readonly OnboardingProgress[] | null | undefined,
+  system: string,
+  requiredVersions: RequiredVersions = {},
+): boolean {
+  const row = progress?.find((p) => p.system === system);
+  if (!row?.completedAt) return false;
+  return row.version >= (requiredVersions[system] ?? 1);
+}
+
+export type JourneyStepState = "done" | "next" | "todo";
+
+export interface JourneyStep extends JourneySystem {
+  state: JourneyStepState;
+}
+
+export interface JourneyStatus {
+  steps: JourneyStep[];
+  /** Første system der ikke er gennemført, eller null når alt er gennemført. */
+  next: JourneySystem | null;
+  completed: number;
+  total: number;
+  done: boolean;
+}
+
+/** Rejsen med status pr. system. "next" er det første system, der ikke er gennemført. */
+export function journeyStatus(
+  journey: readonly JourneySystem[],
+  progress: readonly OnboardingProgress[] | null | undefined,
+  requiredVersions: RequiredVersions = {},
+): JourneyStatus {
+  let next: JourneySystem | null = null;
+  const steps = journey.map((system): JourneyStep => {
+    if (isSystemDone(progress, system.slug, requiredVersions)) return { ...system, state: "done" };
+    if (!next) {
+      next = system;
+      return { ...system, state: "next" };
+    }
+    return { ...system, state: "todo" };
+  });
+  const completed = steps.filter((s) => s.state === "done").length;
+  return { steps, next, completed, total: steps.length, done: next === null };
+}
+
+/**
+ * Systemet efter `current` i rejsen, som ikke er gennemført. Bruges til sidste trin i en
+ * rundtur ("Næste: <system>"). Er der ikke flere, returneres My Simulant (rejsens hjem),
+ * medmindre man står i My Simulant: så null (rejsen er slut).
+ */
+export function nextSystemAfter(
+  journey: readonly JourneySystem[],
+  current: string,
+  progress: readonly OnboardingProgress[] | null | undefined,
+  requiredVersions: RequiredVersions = {},
+): JourneySystem | null {
+  const index = journey.findIndex((s) => s.slug === current);
+  const after = index >= 0 ? journey.slice(index + 1) : journey;
+  const candidate = after.find(
+    (s) => s.slug !== current && !isSystemDone(progress, s.slug, requiredVersions),
+  );
+  if (candidate) return candidate;
+  // Huller tidligere i rejsen (fx et system der blev slået til senere) samles op til sidst.
+  const earlier = journey.find(
+    (s) => s.slug !== current && !isSystemDone(progress, s.slug, requiredVersions),
+  );
+  if (earlier) return earlier;
+  return current === JOURNEY_HOME.slug ? null : JOURNEY_HOME;
+}

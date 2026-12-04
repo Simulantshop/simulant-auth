@@ -3,6 +3,7 @@ import { createClient } from "@libsql/client";
 import * as betterAuthSchema from "./schema";
 import * as auditSchema from "./audit-schema";
 import * as activitySchema from "./activity-schema";
+import * as onboardingSchema from "./onboarding-schema";
 
 /**
  * Lazy DB initializer. The env check is deferred to first use so that
@@ -11,7 +12,7 @@ import * as activitySchema from "./activity-schema";
  * at build time. The env var is required at runtime and validated then.
  */
 
-const fullSchema = { ...betterAuthSchema, ...auditSchema, ...activitySchema };
+const fullSchema = { ...betterAuthSchema, ...auditSchema, ...activitySchema, ...onboardingSchema };
 
 let cachedDb: LibSQLDatabase<typeof fullSchema> | null = null;
 

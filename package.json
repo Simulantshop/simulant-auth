@@ -16,7 +16,9 @@
     "./company": "./src/company.ts",
     "./activity": "./src/activity.ts",
     "./activity-logic": "./src/activity-logic.ts",
-    "./activity-catalog": "./src/activity-catalog/index.ts"
+    "./activity-catalog": "./src/activity-catalog/index.ts",
+    "./onboarding": "./src/onboarding.ts",
+    "./onboarding-tour": "./src/onboarding-tour.ts"
   },
   "scripts": {
     "test": "node --import tsx --test src/*.test.ts",
