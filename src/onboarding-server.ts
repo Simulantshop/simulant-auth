@@ -6,6 +6,8 @@ import { isValidSystemSlug, type OnboardingProgress } from "./onboarding";
 /**
  * Serverhjælpere til den fælles onboarding-fremdrift (tabellen onboarding_progress i auth-databasen).
  * Kaldes kun med en bruger-id fra en verificeret session; tager aldrig bruger-id fra klienten.
+ * Kan importeres direkte (`@simulant/auth/onboarding-server`) af apps med egen Better-Auth-instans,
+ * så den fælles `auth` (og dens BETTER_AUTH_URL m.m.) ikke initialiseres.
  */
 
 function assertArgs(userId: string, system: string, version: number): void {
