@@ -8,8 +8,9 @@ import type { AppCatalog } from "../activity-logic";
 import { expense } from "./expense";
 import { nordbank } from "./nordbank";
 import { task } from "./task";
+import { shipping } from "./shipping";
 
-const CATALOGS: AppCatalog[] = [nordbank, task, expense];
+const CATALOGS: AppCatalog[] = [nordbank, task, expense, shipping];
 
 export const ACTIVITY_CATALOG: Record<string, AppCatalog> = Object.fromEntries(CATALOGS.map((c) => [c.app, c]));
 export type { AppCatalog, KeyAction } from "../activity-logic";
