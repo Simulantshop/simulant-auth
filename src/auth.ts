@@ -2,6 +2,7 @@ import { betterAuth } from "better-auth";
 import { requireAuthSecret } from "./auth-secret";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { organization, admin, jwt, emailOTP, magicLink } from "better-auth/plugins";
+import { bannedUserMessage } from "./ban-message";
 import type { Jwk } from "better-auth/plugins";
 import { APIError, createAuthMiddleware } from "better-auth/api";
 import { passkey } from "@better-auth/passkey";
@@ -366,6 +367,8 @@ export const auth = betterAuth({
     admin({
       defaultRole: "user",
       adminRoles: ["admin"],
+      // Login-siden viser serverens tekst for BANNED_USER (fx deaktiveret efter 90 dages inaktivitet).
+      bannedUserMessage: (u: { banReason?: string | null }) => bannedUserMessage(u.banReason),
     }),
     /**
      * JWT plugin — issues the signing key used by the OIDC/OAuth token
