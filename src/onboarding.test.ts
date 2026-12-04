@@ -6,6 +6,7 @@ import {
   isSystemDone,
   isValidSystemSlug,
   journeyStatus,
+  parseLiveSystems,
   nextSystemAfter,
   onboardingJourney,
   type OnboardingProgress,
@@ -51,6 +52,16 @@ test("lærer and superadmin get Console and Teachbase (when enabled) right after
 
 test("unknown role is treated as student; unknown entitlements are ignored", () => {
   assert.deepEqual(slugs(onboardingJourney({ role: "owner", enabledSystems: ["nordbank", "made-up"] })), ["my", "nordbank"]);
+});
+
+test("liveSystems limits the journey to systems with a live tour; My is always included", () => {
+  assert.deepEqual(slugs(onboardingJourney({ role: "student", enabledSystems: ALL, liveSystems: ["nordbank"] })), ["my", "nordbank"]);
+  assert.deepEqual(slugs(onboardingJourney({ role: "student", enabledSystems: ["skat"], liveSystems: ["nordbank"] })), ["my"]);
+  assert.equal(onboardingJourney({ role: "student", enabledSystems: ALL, liveSystems: null }).length, 16);
+  assert.deepEqual(parseLiveSystems(undefined), ["my"]);
+  assert.deepEqual(parseLiveSystems(" Nordbank, skat,../x "), ["my", "nordbank", "skat"]);
+  assert.deepEqual(parseLiveSystems("my,task"), ["my", "task"]);
+  assert.equal(parseLiveSystems("*"), null);
 });
 
 test("journey systems have https URLs on Simulant domains and unique slugs", () => {

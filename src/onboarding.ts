@@ -76,15 +76,36 @@ export interface JourneyInput {
   role: string | null | undefined;
   /** Skolens aktive apps (org.metadata.entitlements). Arkiverede skoler: send []. */
   enabledSystems: readonly string[] | null | undefined;
+  /**
+   * Systemer der har en tvungen rundtur i drift (udrulles app for app). Udeladt/null = alle.
+   * My Simulant er altid med. Se `parseLiveSystems`.
+   */
+  liveSystems?: readonly string[] | null;
 }
 
 /** De systemer brugeren skal igennem, i rækkefølge. My Simulant er altid først. */
 export function onboardingJourney(input: JourneyInput): JourneySystem[] {
   const role = asRole(input.role);
   const enabled = new Set(input.enabledSystems ?? []);
+  const live = input.liveSystems ? new Set(input.liveSystems) : null;
   return ENTRIES.filter(
-    (e) => (e.entitlement === null || enabled.has(e.entitlement)) && (!e.roles || e.roles.includes(role)),
+    (e) =>
+      (e.entitlement === null || enabled.has(e.entitlement)) &&
+      (!e.roles || e.roles.includes(role)) &&
+      (!live || e.slug === JOURNEY_HOME.slug || live.has(e.slug)),
   ).map(({ slug, name, url }) => ({ slug, name, url }));
+}
+
+/**
+ * Læser listen over systemer med tvungen rundtur i drift fra en miljøvariabel
+ * (fx ONBOARDING_LIVE_SYSTEMS="my,nordbank"). "*" = alle. Tom/ikke sat = kun My Simulant,
+ * så rejsen aldrig peger på et system, der endnu ikke kan markere sig som gennemført.
+ */
+export function parseLiveSystems(raw: string | null | undefined): string[] | null {
+  const value = raw?.trim() ?? "";
+  if (value === "*") return null;
+  const list = value.split(",").map((s) => s.trim().toLowerCase()).filter(isValidSystemSlug);
+  return list.includes(JOURNEY_HOME.slug) ? list : [JOURNEY_HOME.slug, ...list];
 }
 
 export interface OnboardingProgress {
