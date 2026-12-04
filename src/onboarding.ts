@@ -31,11 +31,6 @@ const TEACHER_ROLES: readonly Role[] = ["superadmin", "workspace_admin"];
 interface JourneyEntry extends JourneySystem {
   entitlement: string | null;
   roles?: readonly Role[];
-  /**
-   * Med, når skolen har mindst ét andet system slået til (uden egen adgangsnøgle). Bruges af
-   * Insights, som er åben for alle, men kun viser tal fra skolens andre systemer.
-   */
-  requiresAnySystem?: boolean;
 }
 
 const ENTRIES: readonly JourneyEntry[] = [
@@ -61,9 +56,6 @@ const ENTRIES: readonly JourneyEntry[] = [
   { slug: "simsign", name: "SimSign", url: "https://simsign.simulant.shop", entitlement: "simsign" },
   { slug: "simdesk", name: "Simdesk", url: "https://simdesk.simulant.shop", entitlement: "simdesk" },
   { slug: "klaviyo", name: "Klaviyo", url: "https://klaviyo.simulant.shop", entitlement: "klaviyo" },
-  // Insights er åben for alle (sidemenuen og velkomstmailen) og samler tal fra de andre systemer,
-  // så den kommer til sidst og kun, når skolen har mindst ét system slået til.
-  { slug: "insights", name: "Insights", url: "https://insights.simulant.shop", entitlement: null, requiresAnySystem: true },
 ];
 
 /** Sprog for rejsens tekster (samme som @simulant/i18n: dansk standard, engelsk oversættelse). */
@@ -128,11 +120,9 @@ export function onboardingJourney(input: JourneyInput): JourneySystem[] {
   const role = asRole(input.role);
   const enabled = new Set(input.enabledSystems ?? []);
   const live = input.liveSystems ? new Set(input.liveSystems) : null;
-  const anySystem = ENTRIES.some((e) => e.entitlement !== null && enabled.has(e.entitlement));
   return ENTRIES.filter(
     (e) =>
       (e.entitlement === null || enabled.has(e.entitlement)) &&
-      (!e.requiresAnySystem || anySystem) &&
       (!e.roles || e.roles.includes(role)) &&
       (!live || e.slug === JOURNEY_HOME.slug || live.has(e.slug)),
   ).map(({ slug, name, url }) => ({ slug, name, url }));
