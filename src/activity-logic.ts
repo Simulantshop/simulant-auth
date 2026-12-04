@@ -13,6 +13,8 @@ export interface KeyAction {
   action: string;
   /** Dansk tekst til eleven, fx "Lav en overførsel". */
   label: string;
+  /** Vejledning i manualen (fuld URL på manual.simulant.shop), hvis den findes. */
+  guide?: string;
 }
 
 export interface AppCatalog {

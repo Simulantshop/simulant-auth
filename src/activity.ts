@@ -144,6 +144,34 @@ export async function getAppStats(
   return [...map.values()];
 }
 
+export interface ActionCount {
+  userId: string;
+  app: string;
+  action: string;
+  /** Hvor mange gange handlingen er gjort (gentagelser tæller). */
+  count: number;
+  firstAt: number;
+  lastAt: number;
+}
+
+/** Antal gange pr. handling pr. (bruger, app) for en skole – eller én bruger. */
+export async function getActionCounts(organizationId: string, userId?: string): Promise<ActionCount[]> {
+  const userFilter = userId ? sql` and user_id = ${userId}` : sql``;
+  const rows = await db.all<Row>(sql`
+    select user_id, app, action, count(*) as n, min(created_at) as first_at, max(created_at) as last_at
+    from activity_event
+    where organization_id = ${organizationId} and outcome = 'success'${userFilter}
+    group by user_id, app, action`);
+  return rows.map((r) => ({
+    userId: String(r.user_id),
+    app: String(r.app),
+    action: String(r.action),
+    count: Number(r.n),
+    firstAt: Number(r.first_at),
+    lastAt: Number(r.last_at),
+  }));
+}
+
 /** Seneste handlinger (tidslinje) for en skole, evt. én bruger/app. */
 export async function listActivity(opts: {
   organizationId: string;
