@@ -10,8 +10,9 @@ import { nordbank } from "./nordbank";
 import { task } from "./task";
 import { shipping } from "./shipping";
 import { simulishop } from "./simulishop";
+import { skat } from "./skat";
 
-const CATALOGS: AppCatalog[] = [nordbank, task, expense, shipping, simulishop];
+const CATALOGS: AppCatalog[] = [nordbank, task, expense, shipping, simulishop, skat];
 
 export const ACTIVITY_CATALOG: Record<string, AppCatalog> = Object.fromEntries(CATALOGS.map((c) => [c.app, c]));
 export type { AppCatalog, KeyAction } from "../activity-logic";
