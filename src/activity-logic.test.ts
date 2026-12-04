@@ -51,6 +51,8 @@ test("metadata uden hemmeligheder", () => {
   const m = JSON.parse(sanitizeMetadata({ amount: 100, password: "x", cardNumber: "4111", note: "hej" })!);
   assert.deepEqual(m, { amount: 100, note: "hej" });
   assert.equal(sanitizeMetadata(undefined), null);
+  const k = JSON.parse(sanitizeMetadata({ companyId: 1, companyName: "A", spanish: true, pan: "x", cardPin: "1", user_cpr: "2", apiKey: "k", accessToken: "t" })!);
+  assert.deepEqual(k, { companyId: 1, companyName: "A", spanish: true });
 });
 
 test("action-navne", () => {

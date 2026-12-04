@@ -124,14 +124,21 @@ export function countsAsNewMinute(lastSeenAt: number, now: number): boolean {
   return now - lastSeenAt >= PRESENCE_MIN_GAP_MS;
 }
 
-const SECRET_KEY = /pass|secret|token|cvv|cvc|pan|card_?number|kortnummer|cpr|iban|pin/i;
+// Hele ord (camelCase/snake_case deles op), så fx companyId ikke rammes af "pan".
+const SECRET_WORDS = new Set(["pan", "pin", "cpr", "cvv", "cvc", "iban", "otp"]);
+const SECRET_PART = /pass(word|wd)?|secret|token|api_?key|card_?number|kortnummer|personnummer/i;
+function isSecretKey(k: string): boolean {
+  if (SECRET_PART.test(k)) return true;
+  const words = k.replace(/([a-z0-9])([A-Z])/g, "$1 $2").toLowerCase().split(/[^a-z0-9]+/);
+  return words.some((w) => SECRET_WORDS.has(w));
+}
 
 /** Fjerner felter der ligner hemmeligheder og begrænser størrelsen. */
 export function sanitizeMetadata(meta: Record<string, unknown> | undefined): string | null {
   if (!meta) return null;
   const clean: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(meta)) {
-    if (SECRET_KEY.test(k)) continue;
+    if (isSecretKey(k)) continue;
     if (typeof v === "string") clean[k] = v.slice(0, 500);
     else if (v === null || typeof v === "number" || typeof v === "boolean") clean[k] = v;
     else clean[k] = JSON.parse(JSON.stringify(v ?? null));
