@@ -44,7 +44,6 @@ export const trustedOrigins = [
   "https://expense.simulant.shop",
   "https://klaviyo.simulant.shop",
   "https://teachbase.simulant.shop",
-  "https://insights.simulant.shop",
   "https://shipping.simulant.shop",
   "https://virk.simulant.shop",
   "https://simdesk.simulant.shop",
