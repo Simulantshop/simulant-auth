@@ -12,11 +12,25 @@
 //     kalder nextstepjs' skipTour → onSkip → onClosed.
 //   - gennemført gemmes kun, når sidste trin er gennemført (aldrig ved start eller lukning),
 //   - et trin hvis mål ikke findes, vises centreret i stedet for at hænge (ingen blindgyder),
-//   - rundturen bliver på én side (nextRoute/prevRoute fjernes; nextstepjs venter ellers for
-//     evigt på et mål, der måske aldrig kommer),
+//   - et trin kan have en `route` (sidens sti). Når trinnet bliver aktivt, og brugeren ikke står
+//     på siden, åbnes den med appens router (ingen genindlæsning, rundturen bliver åben), og der
+//     ventes på målet (højst TOUR_ROUTE_TIMEOUT_MS). Kommer målet ikke (tom liste, manglende
+//     rettighed), vises trinnet centreret – rundturen hænger aldrig. Tilbage virker på samme måde.
+//     Trin uden route og det afsluttende "Næste"-trin flytter ikke siden. nextstepjs' egne
+//     nextRoute/prevRoute bruges ikke (de venter for evigt på et mål, der måske aldrig kommer);
+//     styringen ligger i `useTourRoutes` (./onboarding-tour-card.tsx) og reglerne herunder
+//     (planTourStep, isOnRoute, waitForTourTarget; testet),
+//   - en route skal være en side, der altid findes for rollen (ingen data-afhængige stier som
+//     en bestemt konto), og trin for lærere/administratorer må kun pege på sider, rollen kan åbne,
 //   - sidste trin er "Næste: <system>" med link til næste system i rejsen (eller My Simulant).
 //
-// Brug i en app (skitse):
+// Brug i en app med sideskift (skitse, se også useTourRoutes i ./onboarding-tour-card.tsx):
+//   const tour = buildForcedTour({ tour: "nordbank", steps: [{ title, content, route: "/laan", selector: '[data-tour="loans-list"]' }, …], next });
+//   const nextstep = useNextStep(); const router = useRouter();
+//   const routed = useTourRoutes({ tour, nextstep, navigate: (url) => router.push(url), card: MyCard });
+//   <NextStep steps={routed.tours} cardComponent={routed.card} …/>;  routed.start() i stedet for startNextStep.
+//
+// Brug i en app uden sideskift (skitse):
 //   const tour = buildForcedTour({ tour: "nordbank", steps, next });
 //   if (shouldAutoStartTour({ done, closedThisSession: wasTourClosedThisSession(sessionStorage, "nordbank") })) startNextStep("nordbank");
 //   <NextStep steps={[resolveMissingTargets(tour, sel => !!document.querySelector(sel))]}
@@ -40,6 +54,11 @@ export interface ForcedStepInput<C = unknown> {
   content: C;
   /** CSS-selektor for det element, der skal fremhæves. Udelades = centreret trin. */
   selector?: string;
+  /**
+   * Siden trinnet handler om (sti, evt. med query, fx "/transactions?direction=in"). Rundturen
+   * åbner siden, når trinnet bliver aktivt. Udelades = siden skiftes ikke.
+   */
+  route?: string;
   side?: Side;
   pointerPadding?: number;
   pointerRadius?: number;
@@ -59,6 +78,8 @@ export interface ForcedStep<C = unknown> {
   title: string;
   content: C | string;
   selector?: string;
+  /** Siden trinnet handler om (se ForcedStepInput.route). Ikke nextstepjs' nextRoute. */
+  route?: string;
   side?: Side;
   showControls: true;
   showSkip: false;
@@ -170,6 +191,7 @@ export function buildForcedTour<C>(opts: {
     title: s.title,
     content: s.content,
     ...(s.selector ? { selector: s.selector } : {}),
+    ...(s.route ? { route: s.route } : {}),
     ...(s.side ? { side: s.side } : {}),
     ...(s.pointerPadding !== undefined ? { pointerPadding: s.pointerPadding } : {}),
     ...(s.pointerRadius !== undefined ? { pointerRadius: s.pointerRadius } : {}),
@@ -362,4 +384,156 @@ export function forcedCardModel(props: {
     closeLabel: labels.close,
     closeHint: labels.closeHint,
   };
+}
+
+// ── Sideskift pr. trin ──────────────────────────────────────────────────────────────────────
+
+/** Længste ventetid på et trins mål efter sideskift, før trinnet vises centreret. */
+export const TOUR_ROUTE_TIMEOUT_MS = 4000;
+/** Står siden stille så længe uden målet (efter sideskiftet), gives der op før tid. */
+export const TOUR_ROUTE_SETTLE_MS = 1200;
+
+/** Hvor brugeren står (window.location eller tilsvarende). */
+export interface TourLocation {
+  pathname: string;
+  search?: string;
+}
+
+function normalizePath(path: string): string {
+  const p = path || "/";
+  return p.length > 1 ? p.replace(/\/+$/, "") || "/" : p;
+}
+
+/**
+ * Står brugeren allerede på trinnets side? Stien skal være den samme (afsluttende "/" ignoreres),
+ * og hver query-parameter i `route` skal have samme værdi i den aktuelle adresse (andre
+ * parametre må gerne være der). Hash ignoreres. Ugyldig route = altid "ja" (flyt ikke siden).
+ */
+export function isOnRoute(location: TourLocation, route: string): boolean {
+  let target: URL;
+  let current: URL;
+  try {
+    target = new URL(route, "http://tour.invalid");
+    current = new URL(`${location.pathname || "/"}${location.search ?? ""}`, "http://tour.invalid");
+  } catch {
+    return true;
+  }
+  if (target.origin !== "http://tour.invalid") return true;
+  if (normalizePath(target.pathname) !== normalizePath(current.pathname)) return false;
+  for (const [key, value] of target.searchParams) {
+    if (current.searchParams.get(key) !== value) return false;
+  }
+  return true;
+}
+
+/** Er `route` en intern sti, rundturen må åbne? (ikke en anden side/protokol) */
+export function isTourRoute(route: unknown): route is string {
+  return typeof route === "string" && route.startsWith("/") && !route.startsWith("//");
+}
+
+export type TourStepPlan =
+  /** Ingen gyldig retning (før første trin): gør ingenting. */
+  | { kind: "none" }
+  /** Efter sidste trin: rundturen er gennemført (nextstepjs' egen nextStep → onComplete). */
+  | { kind: "complete" }
+  /** Vis trin `index`; `navigate` = åbn denne side først (null = bliv på siden). */
+  | { kind: "show"; index: number; navigate: string | null };
+
+/**
+ * Hvad skal der ske, når rundturen går til trin `to`? Trin uden route og det afsluttende
+ * "Næste"-trin flytter ikke siden; står brugeren allerede på siden, åbnes den ikke igen.
+ */
+export function planTourStep(input: {
+  steps: readonly { route?: string; forced?: ForcedStepMeta }[];
+  to: number;
+  location: TourLocation;
+}): TourStepPlan {
+  const { steps, to } = input;
+  if (!Number.isInteger(to) || to < 0) return { kind: "none" };
+  if (to >= steps.length) return { kind: "complete" };
+  const step = steps[to];
+  const route = step?.forced?.kind === "next" ? undefined : step?.route;
+  if (!isTourRoute(route) || isOnRoute(input.location, route)) return { kind: "show", index: to, navigate: null };
+  return { kind: "show", index: to, navigate: route };
+}
+
+export type TourWaitResult = "ready" | "timeout" | "settled" | "aborted";
+
+/**
+ * Venter, til `ready()` er sand (fx: brugeren står på siden, og målet er synligt), højst
+ * `timeoutMs`. `subscribe` kan vække tjekket tidligere (fx en MutationObserver); ellers tjekkes
+ * hvert `intervalMs`. `settled()` = giv op før tid (siden står stille uden mål). Kaster aldrig:
+ * fejl i `ready`/`settled` tæller som "ikke endnu". Resultatet afgør kun, om trinnet får sit mål;
+ * trinnet vises under alle omstændigheder bagefter (ingen blindgyder).
+ */
+export function waitForTourTarget(opts: {
+  ready: () => boolean;
+  settled?: () => boolean;
+  timeoutMs?: number;
+  intervalMs?: number;
+  subscribe?: (wake: () => void) => () => void;
+  signal?: AbortSignal;
+  /** Til test: egne timere. */
+  timers?: {
+    setTimeout: (cb: () => void, ms: number) => unknown;
+    clearTimeout: (id: unknown) => void;
+  };
+}): Promise<TourWaitResult> {
+  const timers = opts.timers ?? {
+    setTimeout: (cb: () => void, ms: number) => globalThis.setTimeout(cb, ms),
+    clearTimeout: (id: unknown) => globalThis.clearTimeout(id as ReturnType<typeof setTimeout>),
+  };
+  const timeoutMs = Math.max(0, opts.timeoutMs ?? TOUR_ROUTE_TIMEOUT_MS);
+  const intervalMs = Math.max(10, opts.intervalMs ?? 100);
+  const safe = (fn: (() => boolean) | undefined) => {
+    if (!fn) return false;
+    try {
+      return !!fn();
+    } catch {
+      return false;
+    }
+  };
+  return new Promise<TourWaitResult>((resolve) => {
+    if (opts.signal?.aborted) return resolve("aborted");
+    if (safe(opts.ready)) return resolve("ready");
+    let done = false;
+    let poll: unknown;
+    let unsubscribe: (() => void) | undefined;
+    const finish = (result: TourWaitResult) => {
+      if (done) return;
+      done = true;
+      timers.clearTimeout(deadline);
+      timers.clearTimeout(poll);
+      try {
+        unsubscribe?.();
+      } catch {
+        // ignorer
+      }
+      opts.signal?.removeEventListener("abort", onAbort);
+      resolve(result);
+    };
+    const check = () => {
+      if (done) return;
+      if (safe(opts.ready)) finish("ready");
+      else if (safe(opts.settled)) finish("settled");
+    };
+    const tick = () => {
+      check();
+      if (!done) poll = timers.setTimeout(tick, intervalMs);
+    };
+    const onAbort = () => finish("aborted");
+    const deadline = timers.setTimeout(() => {
+      if (safe(opts.ready)) finish("ready");
+      else finish("timeout");
+    }, timeoutMs);
+    opts.signal?.addEventListener("abort", onAbort, { once: true });
+    if (opts.subscribe) {
+      try {
+        unsubscribe = opts.subscribe(check);
+      } catch {
+        unsubscribe = undefined;
+      }
+    }
+    poll = timers.setTimeout(tick, intervalMs);
+  });
 }
