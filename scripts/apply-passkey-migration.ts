@@ -4,9 +4,9 @@
  * "already exists" error.
  *
  * Usage:
- *   pnpm dlx tsx --env-file=.env.local scripts/apply-passkey-migration.ts
+ *   bunx tsx --env-file=.env.local scripts/apply-passkey-migration.ts
  *   # or against prod:
- *   SIMULANT_AUTH_DB_URL=... SIMULANT_AUTH_DB_TOKEN=... pnpm dlx tsx scripts/apply-passkey-migration.ts
+ *   SIMULANT_AUTH_DB_URL=... SIMULANT_AUTH_DB_TOKEN=... bunx tsx scripts/apply-passkey-migration.ts
  */
 
 import "dotenv/config";
