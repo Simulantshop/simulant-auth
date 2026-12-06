@@ -32,7 +32,7 @@ SIMULANT_AUTH_DB_TOKEN=<token>
 
 ```bash
 node scripts/migration/dedupe-export.cjs
-npx tsx scripts/migration/import-to-better-auth.ts
+bunx tsx scripts/migration/import-to-better-auth.ts
 ```
 
 `stack-export.json` is gitignored — it contains user PII (emails, names).

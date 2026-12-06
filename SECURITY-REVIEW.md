@@ -343,7 +343,7 @@ mode where both ends have valid certs.
 ### 8.1 Dependency updates
 - Better-Auth security advisories: subscribe at
   https://github.com/better-auth/better-auth/security/advisories.
-- npm audit per app: not currently automated.
+- bun audit per app: not currently automated.
 - **Recommendation:** add Dependabot (GitHub native) to each repo with
   weekly checks. Auto-PR for security patches; manual merge.
 

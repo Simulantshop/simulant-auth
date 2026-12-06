@@ -27,7 +27,7 @@ const { createClient } = require("@libsql/client");
   }
 
   console.log("\nNow running the import...");
-  execSync("npx tsx scripts/migration/import-to-better-auth.ts", {
+  execSync("bunx tsx scripts/migration/import-to-better-auth.ts", {
     stdio: "inherit",
   });
 })();
