@@ -211,3 +211,7 @@ export {
   markSystemClosed,
 } from "./onboarding-server";
 export * from "./onboarding";
+
+/** "Vis som rolle" for superadmins; se view-as-server.ts og docs/view-as.md. */
+export { getViewAs, getEffectiveRole, isViewingAs } from "./view-as-server";
+export type { ViewAsState, ViewAsSessionLike } from "./view-as-server";

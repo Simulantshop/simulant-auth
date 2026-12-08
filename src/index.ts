@@ -27,3 +27,7 @@ export { activityEvent, activityPresence } from "./activity-schema";
 export type { ActivityEvent, NewActivityEvent, ActivityPresence } from "./activity-schema";
 export { recordActivity, recordPresence } from "./activity";
 export type { RecordActivityInput, RecordPresenceInput } from "./activity";
+export { viewAs } from "./view-as-schema";
+export type { ViewAsRow } from "./view-as-schema";
+export { VIEW_AS_ROLES, ROLE_LABELS_DA, effectiveRole } from "./view-as-logic";
+export type { ViewAsRole } from "./view-as-logic";

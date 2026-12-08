@@ -22,6 +22,7 @@ import { AUTH_RATE_LIMIT_RULES } from "./rate-limit";
 import { normalizeDisplayName } from "./profile-validation";
 import { resolveSimulantRoleClaim } from "./oauth-role-claims";
 import { scopedIdTokenProfile } from "./id-token-profile";
+import { viewAsPlugin } from "./view-as-plugin";
 
 /**
  * Single source of truth for which origins the auth host trusts.
@@ -514,6 +515,8 @@ export const auth = betterAuth({
         "simulant.shop",
       rpName: "Simulant",
     }),
+    /** "Vis som rolle" for superadmins (GET/POST /api/auth/view-as). Se docs/view-as.md. */
+    viewAsPlugin(),
   ],
 });
 
