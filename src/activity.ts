@@ -10,6 +10,11 @@ import { and, desc, eq, gte, sql } from "drizzle-orm";
 import { db } from "./db";
 import { activityEvent, activityPresence, type ActivityEvent } from "./activity-schema";
 import { ACTION_PATTERN, PRESENCE_MIN_GAP_MS, danishDay, sanitizeMetadata, type UserAppStats } from "./activity-logic";
+import { viewAsRoleForUser } from "./view-as-server";
+import { NOT_VIEW_AS_SQL, markViewAsMetadata } from "./view-as-logic";
+
+/** Udelukker handlinger lavet under "Vis som rolle" fra fremgang, rangliste og grafer. */
+const notViewAs = sql.raw(` and ${NOT_VIEW_AS_SQL}`);
 
 export interface RecordActivityInput {
   app: string;
@@ -33,6 +38,9 @@ export async function recordActivity(input: RecordActivityInput): Promise<void> 
       console.warn("[activity] ugyldigt action-navn:", input.action);
       return;
     }
+    // Ser en superadmin Simulant som en anden rolle, registreres den rigtige bruger stadig, men
+    // handlingen mærkes (metadata.viewAsRole), så den ikke tæller som en rigtig elevs fremgang.
+    const viewAs = await viewAsRoleForUser(input.userId);
     await db.insert(activityEvent).values({
       app: input.app,
       action: input.action,
@@ -45,7 +53,7 @@ export async function recordActivity(input: RecordActivityInput): Promise<void> 
       targetType: input.target?.type ?? null,
       targetId: input.target?.id != null ? String(input.target.id) : null,
       targetLabel: input.target?.label ? input.target.label.slice(0, 200) : null,
-      metadata: sanitizeMetadata(input.metadata),
+      metadata: sanitizeMetadata(markViewAsMetadata(input.metadata, viewAs)),
     });
   } catch (err) {
     console.error("[activity] insert fejlede:", err);
@@ -62,6 +70,8 @@ export interface RecordPresenceInput {
 export async function recordPresence(input: RecordPresenceInput, now: number = Date.now()): Promise<void> {
   try {
     if (!input.userId || !input.app) return;
+    // Minutter under "Vis som rolle" er demo, ikke brug.
+    if (await viewAsRoleForUser(input.userId)) return;
     const day = danishDay(now);
     const org = input.organizationId ?? "";
     const at = new Date(now);
@@ -95,7 +105,7 @@ export async function getAppStats(
       min(created_at) as first_at, max(created_at) as last_at,
       count(distinct date(created_at / 1000, 'unixepoch', 'localtime')) as days
     from activity_event
-    where organization_id = ${organizationId} and outcome = 'success'${userFilter}
+    where organization_id = ${organizationId} and outcome = 'success'${userFilter}${notViewAs}
     group by user_id, app`);
   const pr = await db.all<Row>(sql`
     select user_id, app, sum(minutes) as minutes, count(*) as days,
@@ -160,7 +170,7 @@ export async function getActionCounts(organizationId: string, userId?: string): 
   const rows = await db.all<Row>(sql`
     select user_id, app, action, count(*) as n, min(created_at) as first_at, max(created_at) as last_at
     from activity_event
-    where organization_id = ${organizationId} and outcome = 'success'${userFilter}
+    where organization_id = ${organizationId} and outcome = 'success'${userFilter}${notViewAs}
     group by user_id, app, action`);
   return rows.map((r) => ({
     userId: String(r.user_id),
@@ -203,7 +213,7 @@ export async function activityByDay(
   const rows = await db.all<Row>(sql`
     select date(created_at / 1000, 'unixepoch', 'localtime') as day, count(*) as actions
     from activity_event
-    where organization_id = ${organizationId} and created_at >= ${since}${userFilter}
+    where organization_id = ${organizationId} and created_at >= ${since}${userFilter}${notViewAs}
     group by day order by day`);
   return rows.map((r) => ({ day: String(r.day), actions: Number(r.actions) }));
 }

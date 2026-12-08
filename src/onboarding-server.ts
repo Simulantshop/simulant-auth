@@ -2,6 +2,18 @@ import { eq, inArray, sql } from "drizzle-orm";
 import { db } from "./db";
 import { onboardingProgress } from "./onboarding-schema";
 import { isValidSystemSlug, type OnboardingProgress } from "./onboarding";
+import { viewAsRoleForUser } from "./view-as-server";
+import { onboardingRowsForView, viewAsSystemKey } from "./view-as-logic";
+
+/**
+ * "Vis som rolle": ser en superadmin Simulant som en anden rolle, læses og skrives rundturens
+ * fremdrift under en egen nøgle pr. rolle (`va:<rolle>:<system>`) på den rigtige bruger. Demoen viser
+ * da rundturen som en ny bruger i rollen ville se den, og superadminens egne guides røres ikke.
+ */
+async function storageKey(userId: string, system: string): Promise<string> {
+  const viewAs = await viewAsRoleForUser(userId);
+  return viewAs ? viewAsSystemKey(system, viewAs) : system;
+}
 
 /**
  * Serverhjælpere til den fælles onboarding-fremdrift (tabellen onboarding_progress i auth-databasen).
@@ -35,7 +47,7 @@ export async function getOnboarding(userId: string): Promise<OnboardingProgress[
       })
       .from(onboardingProgress)
       .where(eq(onboardingProgress.userId, userId));
-    return rows;
+    return onboardingRowsForView(rows, await viewAsRoleForUser(userId));
   } catch (err) {
     console.error(
       "[@simulant/auth] getOnboarding failed:",
@@ -51,6 +63,10 @@ export async function getOnboarding(userId: string): Promise<OnboardingProgress[
  */
 export async function markSystemStarted(userId: string, system: string, version = 1): Promise<void> {
   assertArgs(userId, system, version);
+  await insertStarted(userId, await storageKey(userId, system), version);
+}
+
+async function insertStarted(userId: string, system: string, version: number): Promise<void> {
   await db
     .insert(onboardingProgress)
     .values({ userId, system, startedAt: new Date(), completedAt: null, version })
@@ -63,6 +79,7 @@ export async function markSystemStarted(userId: string, system: string, version 
  */
 export async function markSystemCompleted(userId: string, system: string, version = 1): Promise<void> {
   assertArgs(userId, system, version);
+  system = await storageKey(userId, system);
   const now = new Date();
   await db
     .insert(onboardingProgress)
@@ -85,7 +102,8 @@ export async function markSystemCompleted(userId: string, system: string, versio
  */
 export async function markSystemClosed(userId: string, system: string, version = 1): Promise<boolean> {
   assertArgs(userId, system, version);
-  await markSystemStarted(userId, system, version);
+  system = await storageKey(userId, system);
+  await insertStarted(userId, system, version);
   try {
     await db.run(sql`UPDATE onboarding_progress
       SET closed_at = ${Date.now()}, close_count = coalesce(close_count, 0) + 1
@@ -149,7 +167,8 @@ export async function getOnboardingForUsers(
       } catch {
         // Kolonnerne findes ikke endnu: oversigten virker stadig, bare uden "lukket".
       }
-      for (const { userId, ...row } of rows) {
+      // Rækker fra "Vis som rolle" er demo og vises ikke i oversigten.
+      for (const { userId, ...row } of onboardingRowsForView(rows, null)) {
         const extra = closed.get(`${userId}\u0000${row.system}`);
         result.get(userId)?.push(extra ? { ...row, ...extra } : row);
       }
