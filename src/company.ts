@@ -63,8 +63,11 @@ export function defineCompany(id: string, name: string, school: string, hostname
 export const KNOWN_COMPANIES: readonly SimulantCompany[] = [
   defineCompany("db-design", "DB Design", "Tradium", "db-design.simulant.shop", "DB"),
   defineCompany("triangular", "Triangular", "Aarhus Business College", "triangular.simulant.shop", "TR"),
-  defineCompany("tec-officesupplier", "SupplierShop", "TietgenSkolen", "suppliershop.simulant.shop", "SU"),
+  defineCompany("tec-officesupplier", "OfficeSupplier", "TietgenSkolen", "officesupplier.simulant.shop", "OS"),
 ];
+
+/** Gamle subdomæner, der stadig skal finde virksomheden (suppliershop.simulant.shop viderestiller til officesupplier). */
+const LEGACY_SLUGS: Readonly<Record<string, string>> = { suppliershop: "tec-officesupplier" };
 
 const norm = (s: string) => s.normalize("NFKC").trim().toLocaleLowerCase("da").replace(/\s+/g, " ");
 const slugify = (s: string) =>
@@ -86,7 +89,7 @@ export function companyForSlug(slug: string | null | undefined): SimulantCompany
   const key = slugify(slug);
   return (
     KNOWN_COMPANIES.find(
-      (c) => c.id === key || c.hostname.split(".")[0] === key || slugify(c.school) === key,
+      (c) => c.id === key || c.hostname.split(".")[0] === key || slugify(c.school) === key || LEGACY_SLUGS[key] === c.id,
     ) ?? null
   );
 }
