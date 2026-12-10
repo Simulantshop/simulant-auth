@@ -201,9 +201,9 @@ export async function sendOTPCode({
 }): Promise<void> {
   const subjectByType: Record<typeof type, string> = {
     "sign-in": "Din Simulant-loginkode",
-    "email-verification": "Bekræft din e-mail — Simulant",
+    "email-verification": "Bekræft din e-mail på Simulant",
     "forget-password": "Nulstil din Simulant-konto",
-    "change-email": "Bekræft din nye e-mail — Simulant",
+    "change-email": "Bekræft din nye e-mail på Simulant",
   };
   const subject = subjectByType[type];
   const html = renderOtpEmail({ code, type });
@@ -314,7 +314,7 @@ function renderResetEmail({
     <a href="${escapeHtml(url)}" style="display: inline-block; padding: 12px 20px; background: #111; color: #fff; text-decoration: none; border-radius: 6px; font-weight: 500;">Nulstil kodeord</a>
   </p>
   <p style="font-size: 13px; color: #666;">Hvis du ikke bad om dette, kan du ignorere mailen.</p>
-  <p style="font-size: 13px; color: #666;">— Simulant</p>
+  <p style="font-size: 13px; color: #666;">Venlig hilsen, Simulant</p>
 </body>
 </html>`;
 }
@@ -336,7 +336,7 @@ function renderVerificationEmail({
     <a href="${escapeHtml(url)}" style="display: inline-block; padding: 12px 20px; background: #111; color: #fff; text-decoration: none; border-radius: 6px; font-weight: 500;">Bekræft e-mail</a>
   </p>
   <p style="font-size: 13px; color: #666;">Hvis du ikke har oprettet en Simulant-konto, kan du ignorere mailen.</p>
-  <p style="font-size: 13px; color: #666;">— Simulant</p>
+  <p style="font-size: 13px; color: #666;">Venlig hilsen, Simulant</p>
 </body>
 </html>`;
 }
@@ -371,7 +371,7 @@ function renderOrgInvitationEmail({
     <a href="${escapeHtml(url)}" style="display: inline-block; padding: 12px 20px; background: #111; color: #fff; text-decoration: none; border-radius: 6px; font-weight: 500;">Accepter invitation</a>
   </p>
   <p style="font-size: 13px; color: #666;">Hvis du ikke kender afsenderen, kan du ignorere mailen.</p>
-  <p style="font-size: 13px; color: #666;">— Simulant</p>
+  <p style="font-size: 13px; color: #666;">Venlig hilsen, Simulant</p>
 </body>
 </html>`;
 }
@@ -399,12 +399,12 @@ function renderMemberAddedEmail({
 <html lang="da">
 <body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; max-width: 560px; margin: 0 auto; padding: 32px;">
   <h1 style="font-size: 20px; font-weight: 600;">Du er tilføjet til ${escapeHtml(orgName)}</h1>
-  <p>${adder} har tilføjet dig til <strong>${escapeHtml(orgName)}</strong> på Simulant som <strong>${escapeHtml(roleLabel)}</strong>. Du har adgang med det samme — der er intet at acceptere.</p>
+  <p>${adder} har tilføjet dig til <strong>${escapeHtml(orgName)}</strong> på Simulant som <strong>${escapeHtml(roleLabel)}</strong>. Du har adgang med det samme, så der er intet at acceptere.</p>
   <p style="margin: 32px 0;">
     <a href="${escapeHtml(url)}" style="display: inline-block; padding: 12px 20px; background: #111; color: #fff; text-decoration: none; border-radius: 6px; font-weight: 500;">Gå til Simulant</a>
   </p>
   <p style="font-size: 13px; color: #666;">Hvis du ikke kender afsenderen, kan du ignorere mailen eller kontakte support.</p>
-  <p style="font-size: 13px; color: #666;">— Simulant</p>
+  <p style="font-size: 13px; color: #666;">Venlig hilsen, Simulant</p>
 </body>
 </html>`;
 }
@@ -419,7 +419,7 @@ function renderMagicLinkEmail({ url }: { url: string }): string {
     <a href="${escapeHtml(url)}" style="display: inline-block; padding: 12px 20px; background: #111; color: #fff; text-decoration: none; border-radius: 6px; font-weight: 500;">Log ind</a>
   </p>
   <p style="font-size: 13px; color: #666;">Hvis du ikke bad om dette, kan du ignorere mailen.</p>
-  <p style="font-size: 13px; color: #666;">— Simulant</p>
+  <p style="font-size: 13px; color: #666;">Venlig hilsen, Simulant</p>
 </body>
 </html>`;
 }
@@ -448,7 +448,7 @@ function renderOtpEmail({
     <span style="font-size: 32px; font-weight: 700; letter-spacing: 0.3em; font-family: 'SF Mono', Menlo, monospace; color: #18181b;">${escapeHtml(code)}</span>
   </p>
   <p style="font-size: 13px; color: #666;">Hvis du ikke bad om dette, kan du ignorere mailen.</p>
-  <p style="font-size: 13px; color: #666;">— Simulant</p>
+  <p style="font-size: 13px; color: #666;">Venlig hilsen, Simulant</p>
 </body>
 </html>`;
 }

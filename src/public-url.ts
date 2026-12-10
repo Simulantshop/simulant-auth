@@ -48,3 +48,11 @@ export function publicAuthUrl(input: string): string {
     return input;
   }
 }
+
+/**
+ * Link i invitationsmailen. Login-appens side læser invitationen fra
+ * ?invitationId=; formen /auth/accept-invitation/<id> findes ikke og gav 404.
+ */
+export function invitationUrl(invitationId: string): string {
+  return `${publicLoginBaseUrl()}/auth/accept-invitation?invitationId=${encodeURIComponent(invitationId)}`;
+}

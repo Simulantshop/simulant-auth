@@ -354,7 +354,8 @@ export const auth = betterAuth({
        *  invitees. Ours is Danish-localised. */
       sendInvitationEmail: async ({ id, email, organization, inviter, role }) => {
         const { sendOrgInvitation } = await import("./email");
-        const inviteUrl = `${process.env.BETTER_AUTH_URL?.replace(/\/+$/, "") ?? ""}/auth/accept-invitation/${id}`;
+        const { invitationUrl } = await import("./public-url");
+        const inviteUrl = invitationUrl(id);
         await sendOrgInvitation({
           to: email,
           inviterName: inviter.user.name,
