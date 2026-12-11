@@ -4,6 +4,7 @@ import { auth } from "./auth";
 import type { Session } from "./auth";
 import { db, schema } from "./db";
 import { parseOrgMetadata, type OrgMetadata } from "./org-metadata";
+import { switcherOrgs } from "./org-access";
 
 /**
  * Shared server-side session + workspace resolution for every consumer app.
@@ -90,6 +91,15 @@ async function selectOrgById(userId: string, orgId: string): Promise<RawOrgRow |
   return rows[0] ?? null;
 }
 
+async function selectOrgByIdUnscoped(orgId: string): Promise<RawOrgRow | null> {
+  const rows = (await db
+    .select(ORG_COLUMNS)
+    .from(schema.organization)
+    .where(eq(schema.organization.id, orgId))
+    .limit(1)) as RawOrgRow[];
+  return rows[0] ?? null;
+}
+
 async function selectFirstMembershipOrg(
   userId: string,
 ): Promise<RawOrgRow | null> {
@@ -129,8 +139,13 @@ export async function resolveActiveOrg(
 ): Promise<ResolvedOrg | null> {
   try {
     let org: RawOrgRow | null = null;
-    if (activeOrganizationId) org = await selectOrgById(userId, activeOrganizationId);
-    else org = await selectFirstMembershipOrg(userId);
+    if (activeOrganizationId) {
+      org = await selectOrgById(userId, activeOrganizationId);
+      // Platformens superadmin kan have valgt en skole uden medlemskab (se superadmin-orgs-plugin.ts).
+      if (!org && activeOrganizationId !== process.env.SIMULANT_ADMIN_TEAM_ID && (await isPlatformSuperadmin(userId))) {
+        org = await selectOrgByIdUnscoped(activeOrganizationId);
+      }
+    } else org = await selectFirstMembershipOrg(userId);
     if (!org || parseOrgMetadata(org.metadata).archived) return null;
     return {
       id: org.id,
@@ -197,6 +212,35 @@ export async function isPlatformSuperadmin(userId: string): Promise<boolean> {
     )).limit(1);
     return !!member;
   } catch { return false; }
+}
+
+export { canSwitchToOrg, switcherOrgs } from "./org-access";
+export type { SwitcherOrgRow, SwitcherOrgOptions } from "./org-access";
+
+/**
+ * Skolerne til en skolevælger: platformens superadmin får alle skoler, alle andre deres medlemskaber.
+ * Arkiverede skoler og admin-teamet er altid væk; med `appSlug` kun skoler med appen slået til i Console.
+ * Sorteret efter navn. Databasefejl giver en tom liste (kalderen viser blot den aktuelle skole).
+ */
+export async function listSwitcherOrgs(userId: string, opts: { appSlug?: string } = {}): Promise<ResolvedOrg[]> {
+  try {
+    const superadmin = await isPlatformSuperadmin(userId);
+    const memberRows = (await db
+      .select(ORG_COLUMNS)
+      .from(schema.member)
+      .innerJoin(schema.organization, eq(schema.member.organizationId, schema.organization.id))
+      .where(eq(schema.member.userId, userId))) as RawOrgRow[];
+    const rows = superadmin ? ((await db.select(ORG_COLUMNS).from(schema.organization)) as RawOrgRow[]) : memberRows;
+    return switcherOrgs(rows, {
+      superadmin,
+      memberOrgIds: memberRows.map((r) => r.id),
+      adminTeamId: process.env.SIMULANT_ADMIN_TEAM_ID,
+      appSlug: opts.appSlug,
+    }).map((o) => ({ id: o.id, name: o.name, slug: o.slug, metadata: parseOrgMetadata(o.metadata) }));
+  } catch (err) {
+    console.error("[@simulant/auth] listSwitcherOrgs failed:", err);
+    return [];
+  }
 }
 
 /** Same school role rule as the OAuth ID token (see oauth-role-claims.ts). */

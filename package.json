@@ -25,7 +25,8 @@
     "./onboarding-tour-card": "./src/onboarding-tour-card.tsx",
     "./view-as": "./src/view-as.tsx",
     "./view-as-server": "./src/view-as-server.ts",
-    "./view-as-logic": "./src/view-as-logic.ts"
+    "./view-as-logic": "./src/view-as-logic.ts",
+    "./org-access": "./src/org-access.ts"
   },
   "scripts": {
     "test": "node --import tsx --test src/*.test.ts",

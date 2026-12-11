@@ -23,6 +23,7 @@ import { normalizeDisplayName } from "./profile-validation";
 import { resolveSimulantRoleClaim } from "./oauth-role-claims";
 import { scopedIdTokenProfile } from "./id-token-profile";
 import { viewAsPlugin } from "./view-as-plugin";
+import { superadminOrgsPlugin } from "./superadmin-orgs-plugin";
 
 /**
  * Single source of truth for which origins the auth host trusts.
@@ -520,6 +521,8 @@ export const auth = betterAuth({
     }),
     /** "Vis som rolle" for superadmins (GET/POST /api/auth/view-as). Se docs/view-as.md. */
     viewAsPlugin(),
+    /** Superadmins kan vælge alle skoler (organization/list + set-active). Se superadmin-orgs-plugin.ts. */
+    superadminOrgsPlugin(),
   ],
 });
 
