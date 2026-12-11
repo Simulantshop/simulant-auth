@@ -47,14 +47,18 @@ test("navn: kataloget på skolens navn (uanset store bogstaver og mellemrum)", (
   assert.equal(f.name, "Triangular");
   assert.equal(f.source, "directory");
   assert.equal(companyFacts(org("Tradium")).name, "DB Design");
-  assert.equal(companyFacts(org("TietgenSkolen")).name, "SupplierShop");
+  assert.equal(companyFacts(org("TietgenSkolen")).name, "OfficeSupplier");
 });
 
 test("navn: kataloget på slug (org.slug, meta.slug, subdomæne, skolens navn)", () => {
   assert.equal(companyFacts(org("Ukendt", {}, "triangular")).name, "Triangular");
   assert.equal(companyFacts(org("Ukendt", { slug: "db-design" })).name, "DB Design");
+  // Det gamle navn SupplierShop vises ikke længere; det gamle subdomæne finder stadig virksomheden.
   assert.equal(companyForSlug("suppliershop")?.id, "tec-officesupplier");
-  assert.equal(companyForSlug("tec-officesupplier")?.name, "SupplierShop");
+  assert.equal(companyForSlug("officesupplier")?.id, "tec-officesupplier");
+  assert.equal(companyForSlug("tec-officesupplier")?.name, "OfficeSupplier");
+  assert.equal(companyForSlug("tec-officesupplier")?.url, "https://officesupplier.simulant.shop");
+  assert.equal(companyForSlug("tec-officesupplier")?.mark, "OS");
   assert.equal(companyForSlug("Aarhus Business College")?.id, "triangular");
   assert.equal(companyForSlug("tietgenskolen")?.id, "tec-officesupplier");
   assert.equal(companyForSlug("ingen"), null);
