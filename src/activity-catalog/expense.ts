@@ -9,6 +9,8 @@ export const expense: AppCatalog = {
     { action: "library.install_supplier", label: "Hent en leverandør fra biblioteket", guide: "https://manual.simulant.shop/student/expense/bibliotek" },
     { action: "import.suppliers", label: "Importér leverandører", guide: "https://manual.simulant.shop/student/expense/leverandorer" },
     { action: "template.create", label: "Opret en fakturaskabelon", guide: "https://manual.simulant.shop/student/expense/lobende-regninger" },
+    // Lån logges som loan.created siden Expense #22 (før: template.create).
+    { action: "loan.created", label: "Opret et lån", guide: "https://manual.simulant.shop/student/expense/laan" },
     { action: "invoice.send", label: "Send en faktura", guide: "https://manual.simulant.shop/student/expense/lobende-regninger" },
     { action: "manual_expense.create", label: "Registrér en udgift manuelt", guide: "https://manual.simulant.shop/student/expense/udgifter" },
     { action: "expense.attachment_upload", label: "Vedhæft et bilag", guide: "https://manual.simulant.shop/student/expense/udgifter" },

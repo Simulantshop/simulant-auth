@@ -27,3 +27,9 @@ test("nøglehandlinger har gyldige navne, ingen dubletter og guide-links på man
     }
   }
 });
+
+test("Expense: lån (loan.created) har en dansk tekst og tæller som nøglehandling", () => {
+  const loan = ACTIVITY_CATALOG.expense.keyActions.find((k) => k.action === "loan.created");
+  assert.equal(loan?.label, "Opret et lån");
+  assert.ok(ACTIVITY_CATALOG.expense.keyActions.some((k) => k.action === "template.create"));
+});
