@@ -349,6 +349,8 @@ export const auth = betterAuth({
       allowUserToCreateOrganization: false,
       organizationLimit: 50,
       membershipLimit: 5000,
+      // Invitationslinket virker i 7 dage (Better-Auths standard er 48 timer).
+      invitationExpiresIn: 7 * 24 * 60 * 60,
       /** Org-invite mailer. Without this the plugin creates the
        *  invitation row but no email goes out — easy way to ghost
        *  invitees. Ours is Danish-localised. */
