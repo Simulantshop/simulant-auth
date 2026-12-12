@@ -16,7 +16,7 @@ import { canSwitchToOrg } from "./org-access";
  * Superadmin = superadmin i Consoles admin-team (SIMULANT_ADMIN_TEAM_ID), slået op i databasen ved hvert kald.
  */
 
-async function isSuperadmin(userId: string): Promise<boolean> {
+export async function isSuperadmin(userId: string): Promise<boolean> {
   const teamId = process.env.SIMULANT_ADMIN_TEAM_ID;
   if (!teamId || !userId) return false;
   try {
