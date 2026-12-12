@@ -151,6 +151,34 @@ test("en gemt visning ignoreres, hvis brugeren ikke længere er superadmin", asy
   assert.equal(ev.metadata, null);
 });
 
+test("getAppViewAs: superadmin-flag giver præcis visningens rolle, flaget slås fra; andre får intet", async () => {
+  vs.resetViewAsCaches();
+  // Sessioner direkte (ikke via login, som er rate-limited i testen).
+  const mk = async (id: string) => {
+    const row = await ctx.internalAdapter.createSession(id);
+    return { session: { id: row.id }, user: { id, role: id === "adm" ? "admin" : "user" } };
+  };
+  const s = await mk("sa");
+  await vs.writeViewAs({ sessionId: s.session.id, userId: "sa", role: "student" });
+  const headers = new Headers({ cookie: "__Secure-better-auth.view_as=student" });
+  // Platform-superadmin uden medlemskab i skolen: ser skolen som Elev.
+  assert.deepEqual(await vs.getAppViewAs({ session: s, memberRole: null, isSuperadmin: true, headers }), {
+    role: "student", isSuperadmin: false, viewAsRole: "student", canViewAs: true,
+  });
+  // Uden visning: egen rolle og flaget urørt.
+  await vs.writeViewAs({ sessionId: s.session.id, userId: "sa", role: null });
+  assert.deepEqual(await vs.getAppViewAs({ session: s, memberRole: null, isSuperadmin: true, headers }), {
+    role: "superadmin", isSuperadmin: true, viewAsRole: null, canViewAs: true,
+  });
+  // Almindelig lærer: aldrig vælger, også med en (forfalsket) gemt visning og hint-cookie.
+  const t = await mk("teacher");
+  await vs.writeViewAs({ sessionId: t.session.id, userId: "teacher", role: "student" });
+  assert.deepEqual(
+    await vs.getAppViewAs({ session: t, memberRole: "workspace_admin", isSuperadmin: false, headers }),
+    { role: "workspace_admin", isSuperadmin: false, viewAsRole: null, canViewAs: false },
+  );
+});
+
 test("log ud sletter visningen (cascade)", async () => {
   const before = (await db.all(sql`select * from view_as`)).length;
   assert.ok(before > 0);

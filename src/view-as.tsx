@@ -1,11 +1,15 @@
 "use client";
-// <ViewAsSwitcher/>: lille vælger til appens topbar, så en superadmin på sin egen konto kan se
-// Simulant som Lærer, Elevansvarlig eller Elev (til demoer) og tilbage. Vises kun for superadmins.
+// "Vis som rolle" i appernes UI. To komponenter, der deler tilstand og skift:
 //
-// Brug (server-komponent i topbaren):
+//   <ViewAsSwitcher/>  vælgeren til brugermenuen eller toppen af sidebaren ("Vis som [rolle]").
+//   <ViewAsBanner/>    rolig bjælke øverst på hver side, mens man ser som en anden rolle:
+//                      "Du ser Simulant som Elev · Tilbage til superadmin".
+//
+// Brug (server-komponent, fx root-layoutet):
 //   const va = await getViewAs({ session, realRole, headers: await headers() });
-//   <ViewAsSwitcher canViewAs={va.canViewAs} viewAsRole={va.viewAsRole} />
-// Uden props spørger komponenten selv login-værten (GET /api/auth/view-as) og viser intet, hvis
+//   <ViewAsBanner canViewAs={va.canViewAs} viewAsRole={va.viewAsRole} />
+//   <ViewAsSwitcher canViewAs={va.canViewAs} viewAsRole={va.viewAsRole} compact />
+// Uden props spørger komponenterne selv login-værten (GET /api/auth/view-as) og viser intet, hvis
 // brugeren ikke er superadmin. Skift kalder POST /api/auth/view-as og genindlæser siden.
 // Ingen afhængigheder ud over React; stilen er inline, så den passer i alle apps.
 
@@ -19,9 +23,16 @@ export interface ViewAsSwitcherProps {
   viewAsRole?: ViewAsRole | null;
   /** Login-værten. Standard: NEXT_PUBLIC_BETTER_AUTH_URL, ellers https://login.simulant.shop. */
   authUrl?: string;
+  /**
+   * Kun "Vis som [rolle]" (til brugermenu/sidebar), også mens man ser som en anden rolle.
+   * Brug det sammen med <ViewAsBanner/>, der så viser "Du ser Simulant som …".
+   */
+  compact?: boolean;
   className?: string;
   style?: React.CSSProperties;
 }
+
+export type ViewAsBannerProps = Omit<ViewAsSwitcherProps, "compact">;
 
 const DEFAULT_AUTH_URL = "https://login.simulant.shop";
 
@@ -30,52 +41,26 @@ function authBase(authUrl?: string): string {
   return (authUrl || env || DEFAULT_AUTH_URL).replace(/\/+$/, "");
 }
 
-const wrap: React.CSSProperties = {
-  display: "inline-flex",
-  alignItems: "center",
-  gap: 8,
-  fontSize: 13,
-  lineHeight: "20px",
-  fontFamily: "inherit",
-  color: "inherit",
-};
+/** Teksten i banneret (ren funktion, så apps kan teste den). */
+export function viewAsBannerText(role: ViewAsRole): string {
+  return `Du ser Simulant som ${ROLE_LABELS_DA[role]}`;
+}
 
-const viewingWrap: React.CSSProperties = {
-  ...wrap,
-  padding: "4px 6px 4px 10px",
-  borderRadius: 999,
-  background: "#FEF3C7",
-  color: "#78350F",
-  border: "1px solid #FCD34D",
-};
+type ViewAsClientState = { canViewAs: boolean; viewAsRole: ViewAsRole | null };
 
-const selectStyle: React.CSSProperties = {
-  font: "inherit",
-  color: "inherit",
-  background: "transparent",
-  border: "1px solid rgba(0,0,0,0.15)",
-  borderRadius: 6,
-  padding: "2px 6px",
-  cursor: "pointer",
-};
-
-const backButton: React.CSSProperties = {
-  font: "inherit",
-  color: "inherit",
-  background: "rgba(255,255,255,0.7)",
-  border: "1px solid #FCD34D",
-  borderRadius: 999,
-  padding: "2px 10px",
-  cursor: "pointer",
-};
-
-export function ViewAsSwitcher(props: ViewAsSwitcherProps) {
+/** Fælles tilstand + skift for vælger og banner. */
+function useViewAs(props: ViewAsSwitcherProps) {
   const base = authBase(props.authUrl);
-  const [state, setState] = React.useState<{ canViewAs: boolean; viewAsRole: ViewAsRole | null } | null>(
+  const [state, setState] = React.useState<ViewAsClientState | null>(
     props.canViewAs === undefined ? null : { canViewAs: props.canViewAs, viewAsRole: props.viewAsRole ?? null },
   );
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
+
+  // Nye props fra serveren (fx efter router.refresh) vinder.
+  React.useEffect(() => {
+    if (props.canViewAs !== undefined) setState({ canViewAs: props.canViewAs, viewAsRole: props.viewAsRole ?? null });
+  }, [props.canViewAs, props.viewAsRole]);
 
   React.useEffect(() => {
     if (props.canViewAs !== undefined) return;
@@ -116,17 +101,95 @@ export function ViewAsSwitcher(props: ViewAsSwitcherProps) {
     [base],
   );
 
-  if (!state?.canViewAs) return null;
-  const current = state.viewAsRole;
+  return { state, busy, error, change };
+}
 
-  const select = (
+const wrap: React.CSSProperties = {
+  display: "inline-flex",
+  alignItems: "center",
+  gap: 8,
+  fontSize: 13,
+  lineHeight: "20px",
+  fontFamily: "inherit",
+  color: "inherit",
+};
+
+const viewingWrap: React.CSSProperties = {
+  ...wrap,
+  padding: "4px 6px 4px 10px",
+  borderRadius: 999,
+  background: "#FEF3C7",
+  color: "#78350F",
+  border: "1px solid #FCD34D",
+};
+
+const selectStyle: React.CSSProperties = {
+  font: "inherit",
+  color: "inherit",
+  background: "transparent",
+  border: "1px solid rgba(0,0,0,0.15)",
+  borderRadius: 6,
+  padding: "2px 6px",
+  cursor: "pointer",
+  maxWidth: "100%",
+};
+
+const backButton: React.CSSProperties = {
+  font: "inherit",
+  color: "inherit",
+  background: "rgba(255,255,255,0.7)",
+  border: "1px solid #FCD34D",
+  borderRadius: 999,
+  padding: "2px 10px",
+  cursor: "pointer",
+};
+
+const bannerStyle: React.CSSProperties = {
+  position: "sticky",
+  top: 0,
+  zIndex: 70,
+  display: "flex",
+  flexWrap: "wrap",
+  alignItems: "center",
+  justifyContent: "center",
+  gap: 8,
+  width: "100%",
+  boxSizing: "border-box",
+  padding: "6px 16px",
+  fontSize: 13,
+  lineHeight: "20px",
+  fontFamily: "inherit",
+  background: "#FEF3C7",
+  color: "#78350F",
+  borderBottom: "1px solid #FCD34D",
+};
+
+const linkButton: React.CSSProperties = {
+  font: "inherit",
+  color: "inherit",
+  background: "none",
+  border: 0,
+  padding: 0,
+  textDecoration: "underline",
+  textUnderlineOffset: 2,
+  cursor: "pointer",
+  fontWeight: 600,
+};
+
+function RoleSelect(props: {
+  current: ViewAsRole | null;
+  busy: boolean;
+  onChange: (role: ViewAsRole | null) => void;
+  label?: string;
+}) {
+  return (
     <select
-      aria-label="Vis som"
-      value={current ?? "superadmin"}
-      disabled={busy}
+      aria-label={props.label ?? "Vis som"}
+      value={props.current ?? "superadmin"}
+      disabled={props.busy}
       onChange={(e) => {
         const v = e.target.value;
-        void change(isViewAsRole(v) ? v : null);
+        props.onChange(isViewAsRole(v) ? v : null);
       }}
       style={selectStyle}
     >
@@ -138,8 +201,15 @@ export function ViewAsSwitcher(props: ViewAsSwitcherProps) {
       ))}
     </select>
   );
+}
 
-  if (current) {
+export function ViewAsSwitcher(props: ViewAsSwitcherProps) {
+  const { state, busy, error, change } = useViewAs(props);
+  if (!state?.canViewAs) return null;
+  const current = state.viewAsRole;
+  const select = <RoleSelect current={current} busy={busy} onChange={(r) => void change(r)} />;
+
+  if (current && !props.compact) {
     return (
       <span className={props.className} style={{ ...viewingWrap, ...props.style }} role="status" data-view-as={current}>
         <span>
@@ -147,7 +217,7 @@ export function ViewAsSwitcher(props: ViewAsSwitcherProps) {
         </span>
         {select}
         <button type="button" disabled={busy} onClick={() => void change(null)} style={backButton}>
-          Tilbage til Superadmin
+          Tilbage til superadmin
         </button>
         {error ? <span style={{ color: "#B91C1C" }}>{error}</span> : null}
       </span>
@@ -155,13 +225,45 @@ export function ViewAsSwitcher(props: ViewAsSwitcherProps) {
   }
 
   return (
-    <span className={props.className} style={{ ...wrap, ...props.style }} data-view-as="self">
-      <label style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+    <span
+      className={props.className}
+      style={{ ...wrap, flexWrap: "wrap", ...props.style }}
+      data-view-as={current ?? "self"}
+    >
+      <label style={{ display: "inline-flex", alignItems: "center", gap: 6, minWidth: 0 }}>
         <span style={{ opacity: 0.75 }}>Vis som</span>
         {select}
       </label>
       {error ? <span style={{ color: "#B91C1C" }}>{error}</span> : null}
     </span>
+  );
+}
+
+/**
+ * Bjælke øverst på siden, kun mens en superadmin ser Simulant som en anden rolle. Læg den i
+ * root-layoutet (før resten af indholdet), så den står på alle sider.
+ */
+export function ViewAsBanner(props: ViewAsBannerProps) {
+  const { state, busy, error, change } = useViewAs(props);
+  if (!state?.canViewAs || !state.viewAsRole) return null;
+  const current = state.viewAsRole;
+  return (
+    <div
+      className={props.className}
+      style={{ ...bannerStyle, ...props.style }}
+      role="status"
+      data-view-as-banner={current}
+    >
+      <span>
+        Du ser Simulant som <strong>{ROLE_LABELS_DA[current]}</strong>
+      </span>
+      <span aria-hidden="true">·</span>
+      <button type="button" disabled={busy} onClick={() => void change(null)} style={linkButton}>
+        Tilbage til superadmin
+      </button>
+      <RoleSelect current={current} busy={busy} onChange={(r) => void change(r)} label="Skift rolle" />
+      {error ? <span style={{ color: "#B91C1C" }}>{error}</span> : null}
+    </div>
   );
 }
 

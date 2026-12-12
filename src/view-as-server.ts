@@ -205,3 +205,46 @@ export async function isViewingAs(
   // realRole null: superadmin-status skal komme fra databasen, ikke fra kalderen.
   return (await getViewAs({ session, realRole: null, headers })).viewAsRole;
 }
+
+// --- Hjælper til apps med et separat superadmin-flag -------------------------------------------
+
+export interface AppViewAs<R extends string | null | undefined> {
+  /** Rollen appen skal bruge (visningen, hvis en superadmin ser som en anden rolle). */
+  role: R | ViewAsRole | "superadmin";
+  /** Appens superadmin-flag efter visningen: altid false, mens man ser som en anden rolle. */
+  isSuperadmin: boolean;
+  /** Den valgte visning, eller null. */
+  viewAsRole: ViewAsRole | null;
+  /** Om vælgeren skal vises (kun rigtige superadmins; samme regel som endpointet). */
+  canViewAs: boolean;
+}
+
+/**
+ * Til apps, der giver platformens superadmins adgang via et flag (fx `isPlatformSuperadmin`) i
+ * stedet for en rolle i skolen. Mens superadminen ser som en anden rolle, får appen præcis den
+ * rolle (også i skoler, hvor superadminen ikke er medlem) og flaget slås fra, så siderne opfører
+ * sig som for rollen. `canViewAs` kommer altid fra databasen (samme regel som endpointet).
+ */
+export async function getAppViewAs<R extends string | null | undefined>(opts: {
+  session: ViewAsSessionLike | null | undefined;
+  /** Brugerens rolle i den aktive skole (member.role), eller null. */
+  memberRole: R;
+  /** Appens eget superadmin-flag. */
+  isSuperadmin: boolean;
+  headers?: HeadersLike | null;
+}): Promise<AppViewAs<R>> {
+  const realRole = (opts.isSuperadmin ? "superadmin" : opts.memberRole) as R | "superadmin";
+  const base: AppViewAs<R> = { role: realRole, isSuperadmin: opts.isSuperadmin, viewAsRole: null, canViewAs: false };
+  const userId = opts.session?.user?.id;
+  if (!userId || !opts.session?.session?.id) return base;
+  let canViewAs = false;
+  try {
+    canViewAs = await isSuperadminForViewAs(userId, { userRole: opts.session.user.role ?? null });
+  } catch {
+    canViewAs = false;
+  }
+  if (!canViewAs) return base;
+  const va = await getViewAs({ session: opts.session, realRole, headers: opts.headers });
+  if (!va.viewAsRole) return { ...base, canViewAs };
+  return { role: va.role, isSuperadmin: false, viewAsRole: va.viewAsRole, canViewAs };
+}

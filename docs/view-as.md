@@ -66,17 +66,23 @@ impersonation: brugeren er hele tiden sig selv, kun rollen appen bruger, skifter
    Sessionen skal have `session.id` og `user.id` (og gerne `user.role`); har appen kun bruger-id,
    så hent sessionen med `getSafeSession`/`auth.api.getSession` i rollefunktionen.
 
-2. **Topbaren**: læg vælgeren ind (client component, ingen ekstra afhængigheder):
+2. **UI**: læg banneret i root-layoutet (øverst, så det står på alle sider) og vælgeren i
+   brugermenuen eller toppen af sidebaren (client components, ingen ekstra afhængigheder):
 
    ```tsx
-   import { ViewAsSwitcher } from "@simulant/auth/view-as";
-   <ViewAsSwitcher canViewAs={va.canViewAs} viewAsRole={va.viewAsRole} />
+   import { ViewAsBanner, ViewAsSwitcher } from "@simulant/auth/view-as";
+   <ViewAsBanner canViewAs={va.canViewAs} viewAsRole={va.viewAsRole} />   // "Du ser Simulant som Elev · Tilbage til superadmin"
+   <ViewAsSwitcher canViewAs={va.canViewAs} viewAsRole={va.viewAsRole} compact />
    ```
 
-   Den viser intet for andre end superadmins. Uden props spørger den selv login-værten
-   (`GET /api/auth/view-as`, kræver at appens origin står i `trustedOrigins`). Skift kalder POST
-   og genindlæser siden. Login-værten læses fra `NEXT_PUBLIC_BETTER_AUTH_URL`
-   (standard `https://login.simulant.shop`); kan overstyres med `authUrl`.
+   Begge viser intet for andre end superadmins (banneret kun under en visning). Uden props
+   spørger de selv login-værten (`GET /api/auth/view-as`, kræver at appens origin står i
+   `trustedOrigins`). Skift kalder POST og genindlæser siden. Login-værten læses fra
+   `NEXT_PUBLIC_BETTER_AUTH_URL` (standard `https://login.simulant.shop`); kan overstyres med `authUrl`.
+
+   Apps med et separat superadmin-flag (fx `isPlatformSuperadmin`) bruger
+   `getAppViewAs({ session, memberRole, isSuperadmin, headers })`: under en visning giver den
+   præcis visningens rolle (også i skoler, hvor superadminen ikke er medlem) og `isSuperadmin: false`.
 
 3. **Lockfilen**: `bun update @simulant/auth` (eller `bun add github:Simulantshop/simulant-auth#main`)
    og commit `bun.lock`.
