@@ -23,7 +23,7 @@ import { normalizeDisplayName } from "./profile-validation";
 import { resolveSimulantRoleClaim } from "./oauth-role-claims";
 import { scopedIdTokenProfile } from "./id-token-profile";
 import { viewAsPlugin } from "./view-as-plugin";
-import { superadminOrgsPlugin } from "./superadmin-orgs-plugin";
+import { isSuperadmin, superadminOrgsPlugin } from "./superadmin-orgs-plugin";
 
 /**
  * Single source of truth for which origins the auth host trusts.
@@ -152,6 +152,11 @@ async function ensureActiveOrganizationOnCreatedSession(createdSession: {
 
   createdSession.activeOrganizationId = organizationId;
   return organizationId;
+}
+
+/** Platformens superadmin (superadmin i Consoles admin-team), samme regel som isPlatformSuperadmin i server.ts. */
+async function isPlatformAdmin(user: { id?: string } | undefined): Promise<boolean> {
+  return !!user?.id && (await isSuperadmin(user.id));
 }
 
 export const auth = betterAuth({
@@ -464,6 +469,11 @@ export const auth = betterAuth({
         });
         return { ...scopedIdTokenProfile(user, scopes), ...role };
       },
+      // OAuth-klienter oprettes kun af Console (direkte i databasen). Uden disse to ville enhver
+      // indlogget bruger (fx en elev) kunne oprette en klient med eget navn og redirect og bruge
+      // login-sidens samtykke til phishing. Kun platformens superadmin må via HTTP.
+      clientPrivileges: async ({ user }) => isPlatformAdmin(user),
+      resourcePrivileges: async ({ user }) => isPlatformAdmin(user),
       // Issuer + endpoints derive from BETTER_AUTH_URL automatically.
       // PrestaShop's stackauthadmin module uses these to validate tokens.
     }),
