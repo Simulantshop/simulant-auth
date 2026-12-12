@@ -12,6 +12,7 @@ test("vælgeren vises kun for superadmins", () => {
   assert.equal(html(<ViewAsSwitcher />), "", "uden props: intet før login-værten har svaret");
   const own = html(<ViewAsSwitcher canViewAs viewAsRole={null} compact />);
   assert.match(own, /Vis som/);
+  assert.doesNotMatch(own, /<select/, "ingen native select (ejerkrav)");
   assert.match(own, /Lærer/);
   assert.match(own, /Elevansvarlig/);
 });

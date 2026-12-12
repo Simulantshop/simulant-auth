@@ -123,15 +123,25 @@ const viewingWrap: React.CSSProperties = {
   border: "1px solid #FCD34D",
 };
 
-const selectStyle: React.CSSProperties = {
+const chipStyle: React.CSSProperties = {
   font: "inherit",
+  fontSize: 12,
+  lineHeight: "18px",
   color: "inherit",
   background: "transparent",
   border: "1px solid rgba(0,0,0,0.15)",
-  borderRadius: 6,
-  padding: "2px 6px",
+  borderRadius: 999,
+  padding: "1px 9px",
   cursor: "pointer",
-  maxWidth: "100%",
+  whiteSpace: "nowrap",
+};
+
+const chipActive: React.CSSProperties = {
+  ...chipStyle,
+  background: "rgba(0,0,0,0.08)",
+  borderColor: "rgba(0,0,0,0.3)",
+  fontWeight: 600,
+  cursor: "default",
 };
 
 const backButton: React.CSSProperties = {
@@ -176,30 +186,38 @@ const linkButton: React.CSSProperties = {
   fontWeight: 600,
 };
 
+// Fire roller = knapper i stedet for en dropdown (ejerkrav: ingen native <select>).
 function RoleSelect(props: {
   current: ViewAsRole | null;
   busy: boolean;
   onChange: (role: ViewAsRole | null) => void;
   label?: string;
+  /** Kun de andre roller (banneret viser den aktuelle i teksten). */
+  othersOnly?: boolean;
 }) {
+  const options: (ViewAsRole | null)[] = [null, ...VIEW_AS_ROLES];
   return (
-    <select
-      aria-label={props.label ?? "Vis som"}
-      value={props.current ?? "superadmin"}
-      disabled={props.busy}
-      onChange={(e) => {
-        const v = e.target.value;
-        props.onChange(isViewAsRole(v) ? v : null);
-      }}
-      style={selectStyle}
-    >
-      <option value="superadmin">{ROLE_LABELS_DA.superadmin}</option>
-      {VIEW_AS_ROLES.map((r) => (
-        <option key={r} value={r}>
-          {ROLE_LABELS_DA[r]}
-        </option>
-      ))}
-    </select>
+    <span role="group" aria-label={props.label ?? "Vis som"} style={{ display: "inline-flex", flexWrap: "wrap", gap: 4 }}>
+      {options
+        .filter((r) => !props.othersOnly || (r !== props.current && r !== null))
+        .map((r) => {
+          const active = r === props.current;
+          return (
+            <button
+              key={r ?? "superadmin"}
+              type="button"
+              aria-pressed={active}
+              disabled={props.busy}
+              onClick={() => {
+                if (!active) props.onChange(r);
+              }}
+              style={active ? chipActive : chipStyle}
+            >
+              {ROLE_LABELS_DA[r ?? "superadmin"]}
+            </button>
+          );
+        })}
+    </span>
   );
 }
 
@@ -230,10 +248,10 @@ export function ViewAsSwitcher(props: ViewAsSwitcherProps) {
       style={{ ...wrap, flexWrap: "wrap", ...props.style }}
       data-view-as={current ?? "self"}
     >
-      <label style={{ display: "inline-flex", alignItems: "center", gap: 6, minWidth: 0 }}>
+      <span style={{ display: "inline-flex", alignItems: "center", flexWrap: "wrap", gap: 6, minWidth: 0 }}>
         <span style={{ opacity: 0.75 }}>Vis som</span>
         {select}
-      </label>
+      </span>
       {error ? <span style={{ color: "#B91C1C" }}>{error}</span> : null}
     </span>
   );
@@ -261,7 +279,8 @@ export function ViewAsBanner(props: ViewAsBannerProps) {
       <button type="button" disabled={busy} onClick={() => void change(null)} style={linkButton}>
         Tilbage til superadmin
       </button>
-      <RoleSelect current={current} busy={busy} onChange={(r) => void change(r)} label="Skift rolle" />
+      <span style={{ opacity: 0.8 }}>Skift til</span>
+      <RoleSelect current={current} busy={busy} onChange={(r) => void change(r)} label="Skift rolle" othersOnly />
       {error ? <span style={{ color: "#B91C1C" }}>{error}</span> : null}
     </div>
   );
