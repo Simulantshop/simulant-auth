@@ -1,17 +1,27 @@
 import type { BetterAuthPlugin } from "better-auth";
 import { APIError, createAuthEndpoint, sessionMiddleware } from "better-auth/api";
 import { extractIp, recordAuthEvent } from "./audit";
-import { isSuperadminForViewAs, readViewAs, writeViewAs } from "./view-as-server";
-import { VIEW_AS_COOKIE, parseViewAsBody, type ViewAsRole } from "./view-as-logic";
+import { readViewAs, viewAsSelfRole, writeViewAs } from "./view-as-server";
+import {
+  VIEW_AS_COOKIE,
+  parseViewAsBody,
+  staffViewAsValid,
+  viewAsAllowed,
+  viewAsOptionsFor,
+  type ViewAsRole,
+} from "./view-as-logic";
+import type { Role } from "./permissions";
 
 /**
  * Better-Auth-plugin til "Vis som rolle". Serves af login.simulant.shop under /api/auth:
  *
- *   GET  /api/auth/view-as   → { canViewAs: true, viewAsRole }   (401 uden session, 403 for andre)
+ *   GET  /api/auth/view-as   → { canViewAs: true, viewAsRole, selfRole, options }   (401 uden session, 403 for andre)
  *   POST /api/auth/view-as   body { role: "workspace_admin" | "student_manager" | "student" | null }
  *
- * Kun en rigtig superadmin (member.role 'superadmin' i en skole eller user.role 'admin', tjekket i
- * databasen ved hvert kald) kan vælge. Hvert skift logges i auth_event som `auth.view_as.changed`
+ * Hvem kan vælge (tjekket i databasen ved hvert kald): en rigtig superadmin (member.role 'superadmin'
+ * i en skole eller user.role 'admin') kan vælge alle roller; en vejleder (workspace_admin) eller
+ * elevansvarlig (student_manager) i sessionens aktive skole kan kun vælge roller under sin egen, og
+ * visningen gælder kun i den skole. Hvert skift logges i auth_event som `auth.view_as.changed`
  * (hvem, fra, til, skole, tid). Visningen gemmes på sessionen (tabellen view_as) og gælder derfor i
  * alle apps med det samme via den fælles session-cookie; en lille hint-cookie fortæller apps, at
  * de skal slå den op (uden hint koster det ingen databaseopslag).
@@ -27,19 +37,29 @@ function notReady(err: unknown): never {
   });
 }
 
-async function requireSuperadmin(user: { id: string; role?: string | null }): Promise<void> {
-  let ok = false;
+function forbidden(message: string): never {
+  throw APIError.fromStatus("FORBIDDEN", { message, code: "VIEW_AS_FORBIDDEN" });
+}
+
+/** Brugerens egen rolle ("superadmin" eller rollen i den aktive skole); 403 hvis hun intet kan vælge. */
+async function requireSelfRole(
+  user: { id: string; role?: string | null },
+  session: { id: string },
+): Promise<{ selfRole: Role; activeOrganizationId: string | null }> {
+  let res: { selfRole: Role | null; activeOrganizationId: string | null } = { selfRole: null, activeOrganizationId: null };
   try {
-    ok = await isSuperadminForViewAs(user.id, { userRole: user.role ?? null, fresh: true });
+    res = await viewAsSelfRole(
+      { session: { id: session.id }, user: { id: user.id, role: user.role ?? null } },
+      // Aktiv skole læses fra databasen (ikke fra cookie-cachen), så et skoleskift slår igennem med det samme.
+      { fresh: true },
+    );
   } catch (err) {
     notReady(err);
   }
-  if (!ok) {
-    throw APIError.fromStatus("FORBIDDEN", {
-      message: "Kun superadmins kan se Simulant som en anden rolle.",
-      code: "VIEW_AS_FORBIDDEN",
-    });
+  if (!res.selfRole || viewAsOptionsFor(res.selfRole).length === 0) {
+    forbidden("Kun superadmins, vejledere og elevansvarlige kan se Simulant som en anden rolle.");
   }
+  return { selfRole: res.selfRole, activeOrganizationId: res.activeOrganizationId };
 }
 
 export const viewAsPlugin = () =>
@@ -51,9 +71,20 @@ export const viewAsPlugin = () =>
         { method: "GET", use: [sessionMiddleware] },
         async (ctx) => {
           const { session, user } = ctx.context.session;
-          await requireSuperadmin(user as { id: string; role?: string | null });
+          const { selfRole, activeOrganizationId } = await requireSelfRole(
+            user as { id: string; role?: string | null },
+            session as { id: string; activeOrganizationId?: string | null },
+          );
           const row = await readViewAs(session.id);
-          return ctx.json({ canViewAs: true, viewAsRole: row && row.userId === user.id ? row.role : null });
+          let viewAsRole = row && row.userId === user.id ? row.role : null;
+          if (
+            viewAsRole &&
+            selfRole !== "superadmin" &&
+            !staffViewAsValid({ viewAsRole, staffRole: selfRole, rowOrganizationId: row?.organizationId, activeOrganizationId })
+          ) {
+            viewAsRole = null;
+          }
+          return ctx.json({ canViewAs: true, viewAsRole, selfRole, options: viewAsOptionsFor(selfRole) });
         },
       ),
       setViewAs: createAuthEndpoint(
@@ -61,14 +92,21 @@ export const viewAsPlugin = () =>
         { method: "POST", use: [sessionMiddleware] },
         async (ctx) => {
           const { session, user } = ctx.context.session;
-          await requireSuperadmin(user as { id: string; role?: string | null });
+          const { selfRole, activeOrganizationId } = await requireSelfRole(
+            user as { id: string; role?: string | null },
+            session as { id: string; activeOrganizationId?: string | null },
+          );
           const parsed = parseViewAsBody(ctx.body);
           if (!parsed.ok) throw APIError.fromStatus("BAD_REQUEST", { message: parsed.error, code: "VIEW_AS_INVALID" });
+          // Kun nedad: en vejleder kan ikke vælge Vejleder eller højere, en elevansvarlig kun Elev.
+          if (parsed.role && !viewAsAllowed(selfRole, parsed.role)) {
+            forbidden("Du kan kun se Simulant som en rolle under din egen.");
+          }
 
           const before = await readViewAs(session.id);
           const from: ViewAsRole | null = before && before.userId === user.id ? before.role : null;
           const to = parsed.role;
-          const organizationId = (session as { activeOrganizationId?: string | null }).activeOrganizationId ?? null;
+          const organizationId = activeOrganizationId;
           try {
             await writeViewAs({ sessionId: session.id, userId: user.id, role: to, organizationId });
           } catch (err) {
@@ -94,7 +132,7 @@ export const viewAsPlugin = () =>
             metadata: { from: from ?? "self", to: to ?? "self", sessionId: session.id },
           }).catch(() => {});
 
-          return ctx.json({ viewAsRole: to });
+          return ctx.json({ viewAsRole: to, selfRole });
         },
       ),
     },

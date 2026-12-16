@@ -182,7 +182,7 @@ test("rollenavne dækker alle roller", () => {
   assert.deepEqual(ROLE_LABELS_DA, {
     student: "Elev",
     student_manager: "Elevansvarlig",
-    workspace_admin: "Lærer",
+    workspace_admin: "Vejleder",
     superadmin: "Superadmin",
   });
   assert.deepEqual(ROLE_LABELS_EN, {

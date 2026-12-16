@@ -5,7 +5,7 @@ export const teachbase: AppCatalog = {
   app: "teachbase",
   name: "Teachbase",
   keyActions: [
-    { action: "quiz.answered", label: "Besvar en quiz fra læreren", guide: "https://manual.simulant.shop/student/teachbase" },
+    { action: "quiz.answered", label: "Besvar en quiz fra vejlederen", guide: "https://manual.simulant.shop/student/teachbase" },
     { action: "practice.submitted", label: "Aflever en praktisk opgave", guide: "https://manual.simulant.shop/student/teachbase" },
     { action: "reflection.submitted", label: "Aflever en refleksion", guide: "https://manual.simulant.shop/student/teachbase" },
     { action: "lesson.task_answered", label: "Besvar en opgave i et lektionsforløb", guide: "https://manual.simulant.shop/student/teachbase" },

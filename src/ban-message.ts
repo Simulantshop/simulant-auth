@@ -3,7 +3,7 @@
  * BANNED_USER). Vises først efter korrekt kodeord, så årsagen må gerne stå.
  */
 export const DEFAULT_BANNED_MESSAGE =
-  "Din konto er deaktiveret. Kontakt din lærer eller Simulant for at få den åbnet igen.";
+  "Din konto er deaktiveret. Kontakt din vejleder eller Simulant for at få den åbnet igen.";
 
 export function bannedUserMessage(banReason: string | null | undefined): string {
   const reason = banReason?.trim();

@@ -129,10 +129,20 @@ test("admin-plugin: almindelige brugere og lærere afvises (set-role, impersonat
   assert.equal(u.role, "user");
 });
 
-test("view-as: kun superadmins (lærer får 403)", async () => {
+test("view-as: elever får 403; vejleder kun nedad i egen aktiv skole", async () => {
+  const elev = await signIn("elev");
+  assert.equal((await call("/view-as", elev.cookie, { role: "student" })).status, 403);
   const { cookie } = await signIn("laerer");
-  const res = await call("/view-as", cookie, { role: "student" });
-  assert.equal(res.status, 403);
+  // Uden aktiv skole: 403.
+  await db.run(sql`update session set active_organization_id = null where user_id = 'laerer'`);
+  assert.equal((await call("/view-as", cookie, { role: "student" })).status, 403);
+  // Aktiv skole s2 (ikke medlem, forfalsket): 403.
+  await db.run(sql`update session set active_organization_id = 's2' where user_id = 'laerer'`);
+  assert.equal((await call("/view-as", cookie, { role: "student" })).status, 403);
+  // Egen skole: Elev ja, Vejleder (egen) nej.
+  await db.run(sql`update session set active_organization_id = 's1' where user_id = 'laerer'`);
+  assert.equal((await call("/view-as", cookie, { role: "workspace_admin" })).status, 403);
+  assert.equal((await call("/view-as", cookie, { role: "student" })).status, 200);
 });
 
 test("e-mail-OTP: højst 3 forkerte gæt, så er koden død (også den rigtige)", async () => {

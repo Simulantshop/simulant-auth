@@ -353,11 +353,11 @@ function renderOrgInvitationEmail({
   url: string;
 }): string {
   // Map Better-Auth's role slugs to Danish labels in the email body
-  // so the invitee sees "lærer" rather than "workspace_admin".
+  // so the invitee sees "vejleder" rather than "workspace_admin".
   const roleLabels: Record<string, string> = {
     superadmin: "superadmin",
-    workspace_admin: "lærer / workspace-admin",
-    student_manager: "lærer-assistent",
+    workspace_admin: "vejleder",
+    student_manager: "elevansvarlig",
     student: "elev",
   };
   const roleLabel = roleLabels[role] ?? role;
@@ -389,8 +389,8 @@ function renderMemberAddedEmail({
 }): string {
   const roleLabels: Record<string, string> = {
     superadmin: "superadmin",
-    workspace_admin: "lærer / workspace-admin",
-    student_manager: "lærer-assistent",
+    workspace_admin: "vejleder",
+    student_manager: "elevansvarlig",
     student: "elev",
   };
   const roleLabel = roleLabels[role] ?? role;

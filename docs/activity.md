@@ -2,7 +2,7 @@
 
 `@simulant/auth/activity` er én fælles log over, hvad elever laver på tværs af
 Simulant-apps. My Simulant viser den som **Min fremgang** (eleven) og **Elever**
-(Lærer, Elevansvarlig, Superadmin). Tabellerne `activity_event` og
+(Vejleder, Elevansvarlig, Superadmin). Tabellerne `activity_event` og
 `activity_presence` ligger i auth-DB'en og gemmes for altid.
 
 | Modul | Indhold |
@@ -101,5 +101,5 @@ Husk at undtage routen fra login-proxyen, hvis den sender anonyme videre
 - `leaderboard` udelader elever uden aktivitet i mere end 60 dage; de vises
   kun som "Inaktive".
 - Adgang tjekkes altid server-side i den app, der viser tallene: en elev ser
-  kun sine egne detaljer (ranglisten kun navn, point og placering); Lærer,
+  kun sine egne detaljer (ranglisten kun navn, point og placering); Vejleder,
   Elevansvarlig og Superadmin ser alle elever på den aktive skole.

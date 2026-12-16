@@ -3,24 +3,32 @@
 //
 //   <ViewAsSwitcher/>  vælgeren til brugermenuen eller toppen af sidebaren ("Vis som [rolle]").
 //   <ViewAsBanner/>    rolig bjælke øverst på hver side, mens man ser som en anden rolle:
-//                      "Du ser Simulant som Elev · Tilbage til superadmin".
+//                      "Du ser Simulant som Elev · Tilbage til vejleder".
 //
 // Brug (server-komponent, fx root-layoutet):
 //   const va = await getViewAs({ session, realRole, headers: await headers() });
-//   <ViewAsBanner canViewAs={va.canViewAs} viewAsRole={va.viewAsRole} />
-//   <ViewAsSwitcher canViewAs={va.canViewAs} viewAsRole={va.viewAsRole} compact />
-// Uden props spørger komponenterne selv login-værten (GET /api/auth/view-as) og viser intet, hvis
-// brugeren ikke er superadmin. Skift kalder POST /api/auth/view-as og genindlæser siden.
+//   <ViewAsBanner canViewAs={va.canViewAs} viewAsRole={va.viewAsRole} selfRole={va.selfRole} />
+//   <ViewAsSwitcher canViewAs={va.canViewAs} viewAsRole={va.viewAsRole} selfRole={va.selfRole} compact />
+// Vælgeren viser kun roller under brugerens egen (`selfRole`: superadmin, vejleder eller
+// elevansvarlig). Uden `selfRole` spørger komponenterne login-værten (GET /api/auth/view-as);
+// uden props helt viser de intet, før login-værten har svaret, og intet for elever.
+// Skift kalder POST /api/auth/view-as og genindlæser siden.
 // Ingen afhængigheder ud over React; stilen er inline, så den passer i alle apps.
 
 import * as React from "react";
-import { ROLE_LABELS_DA, VIEW_AS_ROLES, isViewAsRole, type ViewAsRole } from "./view-as-logic";
+import { ROLE_LABELS_DA, backToLabel, isViewAsRole, roleRank, viewAsOptionsFor, type ViewAsRole } from "./view-as-logic";
+import type { Role } from "./permissions";
 
 export interface ViewAsSwitcherProps {
   /** Om brugeren må skifte (fra getViewAs på serveren). Udeladt = komponenten spørger selv. */
   canViewAs?: boolean;
   /** Den valgte visning (fra getViewAs). */
   viewAsRole?: ViewAsRole | null;
+  /**
+   * Brugerens egen rolle (fra getViewAs/getAppViewAs: `selfRole`). Bestemmer hvilke roller der kan
+   * vælges (kun lavere) og teksten "Tilbage til …". Udeladt = komponenten spørger login-værten.
+   */
+  selfRole?: Role | null;
   /** Login-værten. Standard: NEXT_PUBLIC_BETTER_AUTH_URL, ellers https://login.simulant.shop. */
   authUrl?: string;
   /**
@@ -46,39 +54,58 @@ export function viewAsBannerText(role: ViewAsRole): string {
   return `Du ser Simulant som ${ROLE_LABELS_DA[role]}`;
 }
 
-type ViewAsClientState = { canViewAs: boolean; viewAsRole: ViewAsRole | null };
+type ViewAsClientState = { canViewAs: boolean; viewAsRole: ViewAsRole | null; selfRole: Role };
+
+function asSelfRole(value: unknown): Role | null {
+  return typeof value === "string" && roleRank(value) != null ? (value as Role) : null;
+}
 
 /** Fælles tilstand + skift for vælger og banner. */
 function useViewAs(props: ViewAsSwitcherProps) {
   const base = authBase(props.authUrl);
-  const [state, setState] = React.useState<ViewAsClientState | null>(
-    props.canViewAs === undefined ? null : { canViewAs: props.canViewAs, viewAsRole: props.viewAsRole ?? null },
-  );
+  // Uden selfRole fra serveren antages superadmin (som før), indtil login-værten har svaret.
+  const fromProps = (): ViewAsClientState | null =>
+    props.canViewAs === undefined
+      ? null
+      : { canViewAs: props.canViewAs, viewAsRole: props.viewAsRole ?? null, selfRole: asSelfRole(props.selfRole) ?? "superadmin" };
+  const [state, setState] = React.useState<ViewAsClientState | null>(fromProps);
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
 
   // Nye props fra serveren (fx efter router.refresh) vinder.
   React.useEffect(() => {
-    if (props.canViewAs !== undefined) setState({ canViewAs: props.canViewAs, viewAsRole: props.viewAsRole ?? null });
-  }, [props.canViewAs, props.viewAsRole]);
+    const s = fromProps();
+    if (s) setState(s);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [props.canViewAs, props.viewAsRole, props.selfRole]);
 
+  // Spørg login-værten, når serveren ikke har givet tilstanden (eller ikke brugerens egen rolle).
+  const needsFetch = props.canViewAs === undefined || (props.canViewAs === true && props.selfRole === undefined);
   React.useEffect(() => {
-    if (props.canViewAs !== undefined) return;
+    if (!needsFetch) return;
     let alive = true;
+    // Har serveren allerede givet tilstanden, beholdes den ved fejl (kun selfRole mangler).
+    const none: ViewAsClientState | null =
+      props.canViewAs === undefined ? { canViewAs: false, viewAsRole: null, selfRole: "superadmin" } : null;
     fetch(`${base}/api/auth/view-as`, { credentials: "include" })
-      .then(async (res) => {
-        if (!res.ok) return { canViewAs: false, viewAsRole: null };
-        const data = (await res.json()) as { canViewAs?: boolean; viewAsRole?: unknown };
-        return { canViewAs: !!data.canViewAs, viewAsRole: isViewAsRole(data.viewAsRole) ? data.viewAsRole : null };
+      .then(async (res): Promise<ViewAsClientState | null> => {
+        if (!res.ok) return res.status === 403 ? { canViewAs: false, viewAsRole: null, selfRole: "superadmin" } : none;
+        const data = (await res.json()) as { canViewAs?: boolean; viewAsRole?: unknown; selfRole?: unknown };
+        return {
+          canViewAs: !!data.canViewAs,
+          viewAsRole: isViewAsRole(data.viewAsRole) ? data.viewAsRole : null,
+          selfRole: asSelfRole(data.selfRole) ?? "superadmin",
+        };
       })
-      .catch(() => ({ canViewAs: false, viewAsRole: null }))
+      .catch(() => none)
       .then((s) => {
-        if (alive) setState(s);
+        if (alive && s) setState(s);
       });
     return () => {
       alive = false;
     };
-  }, [base, props.canViewAs]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [base, needsFetch]);
 
   const change = React.useCallback(
     async (role: ViewAsRole | null) => {
@@ -186,16 +213,18 @@ const linkButton: React.CSSProperties = {
   fontWeight: 600,
 };
 
-// Fire roller = knapper i stedet for en dropdown (ejerkrav: ingen native <select>).
+// Få roller = knapper i stedet for en dropdown (ejerkrav: ingen native <select>).
+// Kun egen rolle og rollerne under den (en vejleder ser Vejleder, Elevansvarlig og Elev).
 function RoleSelect(props: {
   current: ViewAsRole | null;
+  selfRole: Role;
   busy: boolean;
   onChange: (role: ViewAsRole | null) => void;
   label?: string;
   /** Kun de andre roller (banneret viser den aktuelle i teksten). */
   othersOnly?: boolean;
 }) {
-  const options: (ViewAsRole | null)[] = [null, ...VIEW_AS_ROLES];
+  const options: (ViewAsRole | null)[] = [null, ...viewAsOptionsFor(props.selfRole)];
   return (
     <span role="group" aria-label={props.label ?? "Vis som"} style={{ display: "inline-flex", flexWrap: "wrap", gap: 4 }}>
       {options
@@ -204,7 +233,7 @@ function RoleSelect(props: {
           const active = r === props.current;
           return (
             <button
-              key={r ?? "superadmin"}
+              key={r ?? "self"}
               type="button"
               aria-pressed={active}
               disabled={props.busy}
@@ -213,7 +242,7 @@ function RoleSelect(props: {
               }}
               style={active ? chipActive : chipStyle}
             >
-              {ROLE_LABELS_DA[r ?? "superadmin"]}
+              {ROLE_LABELS_DA[r ?? props.selfRole]}
             </button>
           );
         })}
@@ -223,9 +252,9 @@ function RoleSelect(props: {
 
 export function ViewAsSwitcher(props: ViewAsSwitcherProps) {
   const { state, busy, error, change } = useViewAs(props);
-  if (!state?.canViewAs) return null;
+  if (!state?.canViewAs || viewAsOptionsFor(state.selfRole).length === 0) return null;
   const current = state.viewAsRole;
-  const select = <RoleSelect current={current} busy={busy} onChange={(r) => void change(r)} />;
+  const select = <RoleSelect current={current} selfRole={state.selfRole} busy={busy} onChange={(r) => void change(r)} />;
 
   if (current && !props.compact) {
     return (
@@ -235,7 +264,7 @@ export function ViewAsSwitcher(props: ViewAsSwitcherProps) {
         </span>
         {select}
         <button type="button" disabled={busy} onClick={() => void change(null)} style={backButton}>
-          Tilbage til superadmin
+          {backToLabel(state.selfRole)}
         </button>
         {error ? <span style={{ color: "#B91C1C" }}>{error}</span> : null}
       </span>
@@ -258,13 +287,14 @@ export function ViewAsSwitcher(props: ViewAsSwitcherProps) {
 }
 
 /**
- * Bjælke øverst på siden, kun mens en superadmin ser Simulant som en anden rolle. Læg den i
+ * Bjælke øverst på siden, kun mens brugeren ser Simulant som en anden rolle. Læg den i
  * root-layoutet (før resten af indholdet), så den står på alle sider.
  */
 export function ViewAsBanner(props: ViewAsBannerProps) {
   const { state, busy, error, change } = useViewAs(props);
   if (!state?.canViewAs || !state.viewAsRole) return null;
   const current = state.viewAsRole;
+  const others = viewAsOptionsFor(state.selfRole).filter((r) => r !== current);
   return (
     <div
       className={props.className}
@@ -277,10 +307,21 @@ export function ViewAsBanner(props: ViewAsBannerProps) {
       </span>
       <span aria-hidden="true">·</span>
       <button type="button" disabled={busy} onClick={() => void change(null)} style={linkButton}>
-        Tilbage til superadmin
+        {backToLabel(state.selfRole)}
       </button>
-      <span style={{ opacity: 0.8 }}>Skift til</span>
-      <RoleSelect current={current} busy={busy} onChange={(r) => void change(r)} label="Skift rolle" othersOnly />
+      {others.length > 0 ? (
+        <>
+          <span style={{ opacity: 0.8 }}>Skift til</span>
+          <RoleSelect
+            current={current}
+            selfRole={state.selfRole}
+            busy={busy}
+            onChange={(r) => void change(r)}
+            label="Skift rolle"
+            othersOnly
+          />
+        </>
+      ) : null}
       {error ? <span style={{ color: "#B91C1C" }}>{error}</span> : null}
     </div>
   );

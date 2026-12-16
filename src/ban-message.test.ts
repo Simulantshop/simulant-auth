@@ -4,8 +4,8 @@ import { bannedUserMessage, DEFAULT_BANNED_MESSAGE } from "./ban-message";
 
 test("viser årsagen ved automatisk deaktivering", () => {
   assert.equal(
-    bannedUserMessage("Deaktiveret efter 90 dages inaktivitet – kontakt din lærer for at åbne kontoen igen"),
-    "Din konto er lukket: Deaktiveret efter 90 dages inaktivitet – kontakt din lærer for at åbne kontoen igen.",
+    bannedUserMessage("Deaktiveret efter 90 dages inaktivitet – kontakt din vejleder for at åbne kontoen igen"),
+    "Din konto er lukket: Deaktiveret efter 90 dages inaktivitet – kontakt din vejleder for at åbne kontoen igen.",
   );
 });
 

@@ -192,7 +192,7 @@ export function isHiddenOrg(org: { name: string; metadata?: unknown }): boolean 
 export const ROLE_LABELS_DA: Readonly<Record<Role, string>> = {
   student: "Elev",
   student_manager: "Elevansvarlig",
-  workspace_admin: "Lærer",
+  workspace_admin: "Vejleder",
   superadmin: "Superadmin",
 };
 

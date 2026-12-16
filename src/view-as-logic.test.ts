@@ -88,3 +88,25 @@ test("aktivitet mærkes og filtreres", () => {
   assert.deepEqual(markViewAsMetadata({ a: 1 }, "student"), { a: 1, viewAsRole: "student" });
   assert.match(NOT_VIEW_AS_SQL, /"viewAsRole":/);
 });
+
+test("vejleder/elevansvarlig: kun roller under egen; elever intet", async () => {
+  const { viewAsOptionsFor, viewAsAllowed, staffViewAsValid, backToLabel } = await import("./view-as-logic");
+  assert.deepEqual(viewAsOptionsFor("superadmin"), ["workspace_admin", "student_manager", "student"]);
+  assert.deepEqual(viewAsOptionsFor("workspace_admin"), ["student_manager", "student"]);
+  assert.deepEqual(viewAsOptionsFor("student_manager"), ["student"]);
+  for (const r of ["student", null, undefined, "owner", ""]) assert.deepEqual(viewAsOptionsFor(r), []);
+  assert.equal(viewAsAllowed("workspace_admin", "student"), true);
+  assert.equal(viewAsAllowed("workspace_admin", "workspace_admin"), false);
+  assert.equal(viewAsAllowed("student_manager", "student_manager"), false);
+  assert.equal(viewAsAllowed("student_manager", "workspace_admin"), false);
+  assert.equal(viewAsAllowed("student", "student"), false);
+  const ok = { viewAsRole: "student", staffRole: "workspace_admin", rowOrganizationId: "a", activeOrganizationId: "a" };
+  assert.equal(staffViewAsValid(ok), true);
+  assert.equal(staffViewAsValid({ ...ok, activeOrganizationId: "b" }), false, "anden skole");
+  assert.equal(staffViewAsValid({ ...ok, activeOrganizationId: null, rowOrganizationId: null }), false, "ingen aktiv skole");
+  assert.equal(staffViewAsValid({ ...ok, staffRole: "student" }), false, "ikke længere vejleder");
+  assert.equal(staffViewAsValid({ ...ok, staffRole: "student_manager", viewAsRole: "student_manager" }), false);
+  assert.equal(backToLabel("workspace_admin"), "Tilbage til vejleder");
+  assert.equal(backToLabel("superadmin"), "Tilbage til superadmin");
+  assert.equal(backToLabel(undefined), "Tilbage til superadmin");
+});

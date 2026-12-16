@@ -32,16 +32,29 @@ async function makeUser(id: string, opts: { userRole?: string; memberRole?: stri
   }
 }
 await db.run(sql`insert into organization (id, name, slug, created_at) values ('org1', 'Skole', 'skole', ${Date.now()})`);
+await db.run(sql`insert into organization (id, name, slug, created_at) values ('org2', 'Skole 2', 'skole-2', ${Date.now()})`);
+await db.run(sql`insert into organization (id, name, slug, created_at) values ('org3', 'Skole 3', 'skole-3', ${Date.now()})`);
 await makeUser("sa", { memberRole: "superadmin" });
 await makeUser("adm", { userRole: "admin", memberRole: "workspace_admin" });
 await makeUser("teacher", { memberRole: "workspace_admin" });
 await makeUser("elev", { memberRole: "student" });
+await makeUser("vejl", { memberRole: "workspace_admin" });
+await makeUser("ea", { memberRole: "student_manager" });
+// vejl er elev i org2 og vejleder i org3.
+await db.run(sql`insert into member (id, organization_id, user_id, role, created_at) values ('m-vejl-2', 'org2', 'vejl', 'student', ${Date.now()})`);
+await db.run(sql`insert into member (id, organization_id, user_id, role, created_at) values ('m-vejl-3', 'org3', 'vejl', 'workspace_admin', ${Date.now()})`);
+async function setActiveOrg(cookie: string, org: string | null) {
+  const s = await auth.api.getSession({ headers: new Headers({ cookie }), query: { disableCookieCache: true } });
+  assert.ok(s);
+  await db.run(sql`update session set active_organization_id = ${org} where id = ${s.session.id}`);
+}
 
 const ORIGIN = "https://my.simulant.shop";
+let ipN = 0;
 async function signIn(id: string): Promise<string> {
   const res = await auth.handler(new Request("https://login.simulant.shop/api/auth/sign-in/email", {
     method: "POST",
-    headers: { "content-type": "application/json", origin: ORIGIN },
+    headers: { "content-type": "application/json", origin: ORIGIN, "x-forwarded-for": `10.1.0.${++ipN}` },
     body: JSON.stringify({ email: `${id}@test.dk`, password: PW }),
   }));
   assert.equal(res.status, 200, await res.clone().text());
@@ -61,11 +74,13 @@ async function sessionOf(cookie: string) {
   return s;
 }
 
-test("endpointet afviser uden session (401) og for ikke-superadmins (403)", async () => {
+test("endpointet afviser uden session (401) og for elever og vejledere uden aktiv skole (403)", async () => {
+  vs.resetViewAsCaches();
   assert.equal((await call("GET", null)).status, 401);
   assert.equal((await call("POST", null, { role: "student" })).status, 401);
   for (const id of ["teacher", "elev"]) {
     const c = await signIn(id);
+    await setActiveOrg(c, id === "elev" ? "org1" : null);
     assert.equal((await call("GET", c)).status, 403);
     assert.equal((await call("POST", c, { role: "student" })).status, 403);
   }
@@ -76,7 +91,9 @@ test("endpointet afviser uden session (401) og for ikke-superadmins (403)", asyn
 test("superadmin skifter, det logges, og apps ser rollen med det samme", async () => {
   vs.resetViewAsCaches();
   const c = await signIn("sa");
-  assert.deepEqual(await (await call("GET", c)).json(), { canViewAs: true, viewAsRole: null });
+  assert.deepEqual(await (await call("GET", c)).json(), {
+    canViewAs: true, viewAsRole: null, selfRole: "superadmin", options: ["workspace_admin", "student_manager", "student"],
+  });
   assert.equal((await call("POST", c, { role: "nope" })).status, 400);
   const res = await call("POST", c, { role: "student" });
   assert.equal(res.status, 200);
@@ -87,14 +104,14 @@ test("superadmin skifter, det logges, og apps ser rollen med det samme", async (
   const s = await sessionOf(cookie);
   const headers = new Headers({ cookie });
   assert.deepEqual(await vs.getViewAs({ session: s, realRole: "superadmin", headers }), {
-    role: "student", realRole: "superadmin", viewAsRole: "student", canViewAs: true,
+    role: "student", realRole: "superadmin", viewAsRole: "student", canViewAs: true, selfRole: "superadmin",
   });
   assert.equal(await vs.getEffectiveRole(s, "superadmin", headers), "student");
   assert.equal(await vs.isViewingAs(s, headers), "student");
   // Uden hint-cookie slås det ikke op (egen rolle), men endpointet kender stadig visningen.
   assert.equal(await vs.getEffectiveRole(s, "superadmin", new Headers({ cookie: c })), "superadmin");
   assert.equal(await vs.getEffectiveRole(s, "superadmin"), "student");
-  assert.deepEqual(await (await call("GET", c)).json(), { canViewAs: true, viewAsRole: "student" });
+  assert.deepEqual((await (await call("GET", c)).json()).viewAsRole, "student");
 
   // Aktivitet: rigtig bruger, mærket, tæller ikke i fremgang; presence tæller ikke.
   await recordActivity({ app: "nordbank", action: "transfer.sent", userId: "sa", organizationId: "org1", role: "student" });
@@ -138,13 +155,14 @@ test("user.role admin må også; visningen hæver aldrig rollen", async () => {
   assert.equal(await vs.getEffectiveRole(s, null), null);
 });
 
-test("en gemt visning ignoreres, hvis brugeren ikke længere er superadmin", async () => {
+test("en gemt visning ignoreres, hvis den ikke gælder (vejleder med en anden aktiv skole)", async () => {
   vs.resetViewAsCaches();
   const c = await signIn("teacher");
+  await setActiveOrg(c, "org2"); // teacher er ikke medlem af org2
   const s = await sessionOf(c);
-  await vs.writeViewAs({ sessionId: s.session.id, userId: "teacher", role: "student" });
+  await vs.writeViewAs({ sessionId: s.session.id, userId: "teacher", role: "student", organizationId: "org1" });
   assert.deepEqual(await vs.getViewAs({ session: s, realRole: "workspace_admin" }), {
-    role: "workspace_admin", realRole: "workspace_admin", viewAsRole: null, canViewAs: false,
+    role: "workspace_admin", realRole: "workspace_admin", viewAsRole: null, canViewAs: false, selfRole: null,
   });
   await recordActivity({ app: "my", action: "page.viewed", userId: "teacher", organizationId: "org1" });
   const [ev] = await db.all<{ metadata: string | null }>(sql`select metadata from activity_event where user_id = 'teacher'`);
@@ -163,20 +181,115 @@ test("getAppViewAs: superadmin-flag giver præcis visningens rolle, flaget slås
   const headers = new Headers({ cookie: "__Secure-better-auth.view_as=student" });
   // Platform-superadmin uden medlemskab i skolen: ser skolen som Elev.
   assert.deepEqual(await vs.getAppViewAs({ session: s, memberRole: null, isSuperadmin: true, headers }), {
-    role: "student", isSuperadmin: false, viewAsRole: "student", canViewAs: true,
+    role: "student", isSuperadmin: false, viewAsRole: "student", canViewAs: true, selfRole: "superadmin",
   });
   // Uden visning: egen rolle og flaget urørt.
   await vs.writeViewAs({ sessionId: s.session.id, userId: "sa", role: null });
   assert.deepEqual(await vs.getAppViewAs({ session: s, memberRole: null, isSuperadmin: true, headers }), {
-    role: "superadmin", isSuperadmin: true, viewAsRole: null, canViewAs: true,
+    role: "superadmin", isSuperadmin: true, viewAsRole: null, canViewAs: true, selfRole: "superadmin",
   });
-  // Almindelig lærer: aldrig vælger, også med en (forfalsket) gemt visning og hint-cookie.
+  // Vejleder med en aktiv skole, hvor hun ikke er vejleder: ingen vælger, også med en (forfalsket) gemt visning og hint-cookie.
   const t = await mk("teacher");
+  await db.run(sql`update session set active_organization_id = 'org2' where id = ${t.session.id}`);
   await vs.writeViewAs({ sessionId: t.session.id, userId: "teacher", role: "student" });
   assert.deepEqual(
     await vs.getAppViewAs({ session: t, memberRole: "workspace_admin", isSuperadmin: false, headers }),
-    { role: "workspace_admin", isSuperadmin: false, viewAsRole: null, canViewAs: false },
+    { role: "workspace_admin", isSuperadmin: false, viewAsRole: null, canViewAs: false, selfRole: null },
   );
+});
+
+test("vejleder: ser som Elevansvarlig/Elev i egen skole, aldrig opad, kun i skolen hvor den blev valgt", async () => {
+  vs.resetViewAsCaches();
+  const c = await signIn("vejl");
+  await setActiveOrg(c, "org1");
+  assert.deepEqual(await (await call("GET", c)).json(), {
+    canViewAs: true, viewAsRole: null, selfRole: "workspace_admin", options: ["student_manager", "student"],
+  });
+  // Opad/egen rolle: 403. Ugyldig: 400.
+  assert.equal((await call("POST", c, { role: "workspace_admin" })).status, 403);
+  assert.equal((await call("POST", c, { role: "superadmin" })).status, 200, "superadmin = tilbage til egen rolle");
+  assert.equal((await call("POST", c, { role: "nope" })).status, 400);
+  const res = await call("POST", c, { role: "student" });
+  assert.equal(res.status, 200);
+  assert.ok(res.headers.getSetCookie().some((h) => h.startsWith("__Secure-better-auth.view_as=student")));
+  const cookie = `${c}; __Secure-better-auth.view_as=student`;
+  const s = await sessionOf(cookie);
+  const headers = new Headers({ cookie });
+  assert.deepEqual(await vs.getViewAs({ session: s, realRole: "workspace_admin", headers }), {
+    role: "student", realRole: "workspace_admin", viewAsRole: "student", canViewAs: true, selfRole: "workspace_admin",
+  });
+  // Appen giver en lavere rolle end visningen: lavest vinder.
+  assert.equal(await vs.getEffectiveRole(s, "student", headers), "student");
+  // getAppViewAs uden appens rolle (kun banner) og med.
+  assert.deepEqual(await vs.getAppViewAs({ session: s, memberRole: "workspace_admin", isSuperadmin: false, headers }), {
+    role: "student", isSuperadmin: false, viewAsRole: "student", canViewAs: true, selfRole: "workspace_admin",
+  });
+  assert.equal((await vs.getAppViewAs({ session: s, memberRole: null, isSuperadmin: false, headers })).viewAsRole, "student");
+  assert.equal(await vs.isViewingAs(s, headers), "student");
+  // Aktivitet mærkes og tæller ikke som elevfremgang.
+  await recordActivity({ app: "nordbank", action: "transfer.sent", userId: "vejl", organizationId: "org1", role: "student" });
+  const [ev] = await db.all<{ metadata: string }>(sql`select metadata from activity_event where user_id = 'vejl'`);
+  assert.equal(JSON.parse(ev.metadata).viewAsRole, "student");
+  assert.equal((await getActionCounts("org1", "vejl")).length, 0);
+
+  // Skifter til en skole, hvor vejl kun er elev: ingen vælger, ingen visning (og intet opad).
+  await setActiveOrg(c, "org2");
+  const s2 = await sessionOf(cookie);
+  assert.deepEqual(await vs.getViewAs({ session: s2, realRole: "student", headers }), {
+    role: "student", realRole: "student", viewAsRole: null, canViewAs: false, selfRole: null,
+  });
+  assert.equal((await call("GET", c)).status, 403);
+  assert.equal((await call("POST", c, { role: "student_manager" })).status, 403);
+  // Aktivitet i org2 mærkes ikke længere (visningen gælder ikke).
+  assert.equal(await vs.viewAsRoleForUser("vejl"), null);
+
+  // Anden skole, hvor vejl også er vejleder: vælger ja, men visningen fra org1 gælder ikke her.
+  await setActiveOrg(c, "org3");
+  const s3 = await sessionOf(cookie);
+  assert.deepEqual(await vs.getViewAs({ session: s3, realRole: "workspace_admin", headers }), {
+    role: "workspace_admin", realRole: "workspace_admin", viewAsRole: null, canViewAs: true, selfRole: "workspace_admin",
+  });
+  assert.equal((await (await call("GET", c)).json()).viewAsRole, null);
+
+  // Tilbage i org1 gælder visningen igen; "tilbage til egen rolle" rydder den og logges.
+  await setActiveOrg(c, "org1");
+  assert.equal((await call("POST", c, { role: null })).status, 200);
+  const s4 = await sessionOf(cookie);
+  assert.equal(await vs.getEffectiveRole(s4, "workspace_admin", headers), "workspace_admin");
+  const audit = await db.all<{ organization_id: string; metadata: string }>(
+    sql`select organization_id, metadata from auth_event where action = 'auth.view_as.changed' and user_id = 'vejl' order by id`);
+  assert.deepEqual(audit.map((a) => [a.organization_id, JSON.parse(a.metadata).to]), [
+    ["org1", "self"], ["org1", "student"], ["org1", "self"],
+  ]);
+});
+
+test("elevansvarlig: kan kun se som Elev", async () => {
+  vs.resetViewAsCaches();
+  const c = await signIn("ea");
+  await setActiveOrg(c, "org1");
+  assert.deepEqual(await (await call("GET", c)).json(), {
+    canViewAs: true, viewAsRole: null, selfRole: "student_manager", options: ["student"],
+  });
+  assert.equal((await call("POST", c, { role: "student_manager" })).status, 403);
+  assert.equal((await call("POST", c, { role: "workspace_admin" })).status, 403);
+  assert.equal((await call("POST", c, { role: "student" })).status, 200);
+  const cookie = `${c}; __Secure-better-auth.view_as=student`;
+  const s = await sessionOf(cookie);
+  assert.equal(await vs.getEffectiveRole(s, "student_manager", new Headers({ cookie })), "student");
+});
+
+test("en elev kan aldrig vælge, heller ikke med en forfalsket række", async () => {
+  vs.resetViewAsCaches();
+  const c = await signIn("elev");
+  await setActiveOrg(c, "org1");
+  const s = await sessionOf(c);
+  await vs.writeViewAs({ sessionId: s.session.id, userId: "elev", role: "student_manager", organizationId: "org1" });
+  const headers = new Headers({ cookie: `${c}; __Secure-better-auth.view_as=student_manager` });
+  assert.deepEqual(await vs.getViewAs({ session: s, realRole: "student", headers }), {
+    role: "student", realRole: "student", viewAsRole: null, canViewAs: false, selfRole: null,
+  });
+  assert.equal((await vs.getAppViewAs({ session: s, memberRole: null, isSuperadmin: false, headers })).viewAsRole, null);
+  assert.equal(await vs.viewAsRoleForUser("elev"), null);
 });
 
 test("log ud sletter visningen (cascade)", async () => {
@@ -184,4 +297,32 @@ test("log ud sletter visningen (cascade)", async () => {
   assert.ok(before > 0);
   await db.run(sql`delete from session`);
   assert.equal((await db.all(sql`select * from view_as`)).length, 0);
+});
+
+test("vejleder: nedgraderet vejleder med varm cache, forældet skole i sessionskopi, forældet admin-rolle", async () => {
+  vs.resetViewAsCaches();
+  await db.run(sql`insert into organization (id, name, slug, created_at) values ('org4', 'Skole 4', 'skole-4', ${Date.now()})`);
+  await makeUser("ned", {});
+  await db.run(sql`insert into member (id, organization_id, user_id, role, created_at) values ('m-ned-4', 'org4', 'ned', 'workspace_admin', ${Date.now()})`);
+  await db.run(sql`insert into member (id, organization_id, user_id, role, created_at) values ('m-ned-1', 'org1', 'ned', 'workspace_admin', ${Date.now()})`);
+  const row = await ctx.internalAdapter.createSession("ned");
+  await db.run(sql`update session set active_organization_id = 'org4' where id = ${row.id}`);
+  const s = { session: { id: row.id, activeOrganizationId: "org4" }, user: { id: "ned", role: "user" } };
+  const headers = new Headers({ cookie: "__Secure-better-auth.view_as=student_manager" });
+  await vs.writeViewAs({ sessionId: row.id, userId: "ned", role: "student_manager", organizationId: "org4" });
+  // Varm cache: visningen gælder.
+  assert.equal(await vs.isViewingAs(s, headers), "student_manager");
+  // Nedgraderet til elev i org4 (cachen er stadig varm): visningen gælder ikke længere med det samme.
+  await db.run(sql`update member set role = 'student' where id = 'm-ned-4'`);
+  assert.equal(await vs.isViewingAs(s, headers), null);
+  assert.equal(await vs.getEffectiveRole(s, "student", headers), "student");
+  assert.equal((await vs.getAppViewAs({ session: s, memberRole: null, isSuperadmin: false, headers })).viewAsRole, null);
+  // Forældet sessionskopi: appen tror org4, databasen siger org1 (hvor ned er vejleder): visningen fra org4 gælder ikke.
+  await db.run(sql`update member set role = 'workspace_admin' where id = 'm-ned-4'`);
+  await db.run(sql`update session set active_organization_id = 'org1' where id = ${row.id}`);
+  assert.equal(await vs.isViewingAs(s, headers), null);
+  // Forældet user.role = 'admin' i sessionskopien giver ikke superadmin.
+  vs.resetViewAsCaches();
+  assert.equal(await vs.isSuperadminForViewAs("ned", { userRole: "admin" }), false);
+  assert.equal(await vs.isSuperadminForViewAs("ned", { userRole: "admin", fresh: true }), false);
 });

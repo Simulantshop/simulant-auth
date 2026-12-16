@@ -1,10 +1,14 @@
-// "Vis som rolle" (ejeren, 9/12-2026): en superadmin kan på sin EGEN konto se Simulant som Lærer,
+// "Vis som rolle" (ejeren, 9/12-2026): en superadmin kan på sin EGEN konto se Simulant som Vejleder,
 // Elevansvarlig eller Elev til demoer. Ingen demo-brugere, intet kontoskift, ingen impersonation.
+// 16/12-2026: vejledere (workspace_admin) og elevansvarlige kan også, men kun nedad og kun i den
+// skole, de har valgt (aktiv skole): Vejleder → Elevansvarlig/Elev, Elevansvarlig → Elev.
 //
 // Ren logik uden IO (bruges af server, endpoint og komponent). Regler:
-//   - Kun en rigtig superadmin kan vælge en visning (se isViewAsSuperadmin).
+//   - Superadmins kan vælge alle visninger (se isViewAsSuperadmin).
+//   - Vejledere og elevansvarlige kan vælge roller under deres egen i den aktive skole
+//     (viewAsOptionsFor), og visningen gælder kun i den skole (viewAsAllowed).
 //   - Visningen kan aldrig give en højere rolle end brugerens egen i skolen (effectiveRole).
-//   - Er brugeren ikke superadmin, ignoreres en gemt visning helt.
+//   - Kan brugeren ikke (længere) vælge visningen, ignoreres en gemt visning helt.
 
 import type { Role } from "./permissions";
 
@@ -15,7 +19,7 @@ export type ViewAsRole = (typeof VIEW_AS_ROLES)[number];
 /** Faste rollenavne i UI. */
 export const ROLE_LABELS_DA: Readonly<Record<Role, string>> = {
   superadmin: "Superadmin",
-  workspace_admin: "Lærer",
+  workspace_admin: "Vejleder",
   student_manager: "Elevansvarlig",
   student: "Elev",
 };
@@ -27,6 +31,9 @@ const RANK: Readonly<Record<Role, number>> = {
   superadmin: 3,
 };
 
+/** Roller, der må vælge en visning (ud over superadmin): de skal have noget under sig. */
+export const VIEW_AS_STAFF_ROLES = ["workspace_admin", "student_manager"] as const;
+
 export function isViewAsRole(value: unknown): value is ViewAsRole {
   return typeof value === "string" && (VIEW_AS_ROLES as readonly string[]).includes(value);
 }
@@ -36,17 +43,55 @@ export function roleRank(role: string | null | undefined): number | null {
   return role != null && Object.prototype.hasOwnProperty.call(RANK, role) ? RANK[role as Role] : null;
 }
 
+/**
+ * Hvilke visninger en bruger kan vælge, givet hendes rigtige rolle ("superadmin" for platformens
+ * superadmins, ellers rollen i den aktive skole). Kun roller under hendes egen; tom = ingen vælger.
+ */
+export function viewAsOptionsFor(selfRole: string | null | undefined): ViewAsRole[] {
+  const self = roleRank(selfRole);
+  if (self == null || self < RANK.student_manager) return [];
+  return VIEW_AS_ROLES.filter((r) => RANK[r] < self);
+}
+
+/** Om en bruger med `selfRole` kan vælge visningen `role` (kun nedad). */
+export function viewAsAllowed(selfRole: string | null | undefined, role: unknown): role is ViewAsRole {
+  return isViewAsRole(role) && viewAsOptionsFor(selfRole).includes(role);
+}
+
+/**
+ * Om en gemt visning gælder for en vejleder/elevansvarlig (ikke superadmin) lige nu: kun i den skole,
+ * hvor den blev valgt (= den aktive skole), og kun hvis rollen stadig er under brugerens egen der.
+ */
+export function staffViewAsValid(input: {
+  viewAsRole: unknown;
+  /** Brugerens rolle i den aktive skole (fra databasen). */
+  staffRole: string | null | undefined;
+  /** Skolen, visningen blev valgt i. */
+  rowOrganizationId: string | null | undefined;
+  /** Sessionens aktive skole. */
+  activeOrganizationId: string | null | undefined;
+}): boolean {
+  if (!input.activeOrganizationId || input.rowOrganizationId !== input.activeOrganizationId) return false;
+  return viewAsAllowed(input.staffRole, input.viewAsRole);
+}
+
+/** "Tilbage til …" i banneret: egen rolle med lille forbogstav (fx "Tilbage til vejleder"). */
+export function backToLabel(selfRole: string | null | undefined): string {
+  const r = roleRank(selfRole) == null ? "superadmin" : (selfRole as Role);
+  return `Tilbage til ${ROLE_LABELS_DA[r].toLowerCase()}`;
+}
+
 export interface EffectiveRoleInput {
   /** Brugerens rigtige rolle i den aktive skole (som appen selv har bestemt den). */
   realRole: string | null | undefined;
   /** Den gemte visning (fra sessionen), eller null. */
   viewAsRole: string | null | undefined;
-  /** Om brugeren er en rigtig superadmin (se isViewAsSuperadmin). */
+  /** Om brugeren må bruge visningen (superadmin, eller vejleder/elevansvarlig med gyldig visning). */
   isSuperadmin: boolean;
 }
 
 /**
- * Den rolle appen skal bruge. Visningen gælder kun for en rigtig superadmin og kun nedad:
+ * Den rolle appen skal bruge. Visningen gælder kun, når brugeren må bruge den, og kun nedad:
  * resultatet er aldrig højere end `realRole`. Ingen rolle i skolen (null) forbliver null,
  * og en ukendt rolle røres ikke.
  */
@@ -74,6 +119,7 @@ export function isViewAsSuperadmin(input: {
 export type ParsedViewAsBody = { ok: true; role: ViewAsRole | null } | { ok: false; error: string };
 
 /** Body til POST /view-as: `{ role: "student" | "student_manager" | "workspace_admin" | null }`. */
+// Om rollen må vælges, afgøres af endpointet (viewAsAllowed med brugerens rigtige rolle).
 export function parseViewAsBody(body: unknown): ParsedViewAsBody {
   if (!body || typeof body !== "object" || Array.isArray(body)) return { ok: false, error: "Body skal være et objekt" };
   if (!("role" in body)) return { ok: false, error: "role mangler" };
@@ -137,7 +183,7 @@ export function onboardingRowsForView<T extends { system: string }>(rows: readon
 
 // --- Aktivitet ---------------------------------------------------------------------------------
 
-/** Metadata-nøgle, der mærker en handling lavet mens en superadmin så Simulant som en anden rolle. */
+/** Metadata-nøgle, der mærker en handling lavet mens en bruger så Simulant som en anden rolle. */
 export const VIEW_AS_METADATA_KEY = "viewAsRole";
 
 export function markViewAsMetadata(
