@@ -110,3 +110,19 @@ test("vejleder/elevansvarlig: kun roller under egen; elever intet", async () => 
   assert.equal(backToLabel("superadmin"), "Tilbage til superadmin");
   assert.equal(backToLabel(undefined), "Tilbage til superadmin");
 });
+
+test("kommaseparerede roller (member,workspace_admin)", async () => {
+  const { staffRoleOf, hasRole, roleRank, viewAsOptionsFor } = await import("./view-as-logic");
+  assert.equal(staffRoleOf("member,workspace_admin"), "workspace_admin");
+  assert.equal(staffRoleOf("student_manager, student"), "student_manager");
+  assert.equal(staffRoleOf("workspace_admin,student_manager"), "workspace_admin");
+  assert.equal(staffRoleOf("student,member"), null);
+  assert.equal(staffRoleOf("superadmin"), null);
+  assert.equal(hasRole("member,superadmin", "superadmin"), true);
+  assert.equal(hasRole("member,superadmins", "superadmin"), false);
+  assert.equal(roleRank("member,workspace_admin"), 2);
+  assert.equal(roleRank("member,owner"), null);
+  assert.deepEqual(viewAsOptionsFor("member,workspace_admin"), ["student_manager", "student"]);
+  assert.equal(effectiveRole({ realRole: "member,workspace_admin", viewAsRole: "student", isSuperadmin: true }), "student");
+  assert.equal(effectiveRole({ realRole: "member,student", viewAsRole: "student_manager", isSuperadmin: true }), "member,student");
+});

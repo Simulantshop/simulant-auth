@@ -34,13 +34,38 @@ const RANK: Readonly<Record<Role, number>> = {
 /** Roller, der må vælge en visning (ud over superadmin): de skal have noget under sig. */
 export const VIEW_AS_STAFF_ROLES = ["workspace_admin", "student_manager"] as const;
 
+/**
+ * Better Auths organization-plugin kan gemme flere roller kommasepareret ("member,workspace_admin").
+ * Den højeste vejleder-/elevansvarlig-rolle i feltet, ellers null.
+ */
+export function staffRoleOf(raw: string | null | undefined): (typeof VIEW_AS_STAFF_ROLES)[number] | null {
+  if (!raw) return null;
+  const parts = raw.split(",").map((r) => r.trim());
+  for (const r of VIEW_AS_STAFF_ROLES) if (parts.includes(r)) return r;
+  return null;
+}
+
+/** Om rollefeltet (evt. kommasepareret) indeholder `role`. */
+export function hasRole(raw: string | null | undefined, role: string): boolean {
+  return !!raw && raw.split(",").some((r) => r.trim() === role);
+}
+
 export function isViewAsRole(value: unknown): value is ViewAsRole {
   return typeof value === "string" && (VIEW_AS_ROLES as readonly string[]).includes(value);
 }
 
 /** Rang for en kendt Simulant-rolle, ellers null. */
 export function roleRank(role: string | null | undefined): number | null {
-  return role != null && Object.prototype.hasOwnProperty.call(RANK, role) ? RANK[role as Role] : null;
+  if (role == null) return null;
+  if (Object.prototype.hasOwnProperty.call(RANK, role)) return RANK[role as Role];
+  // Kommaseparerede roller ("member,workspace_admin"): den højeste kendte.
+  if (!role.includes(",")) return null;
+  let best: number | null = null;
+  for (const part of role.split(",")) {
+    const r = part.trim();
+    if (Object.prototype.hasOwnProperty.call(RANK, r)) best = Math.max(best ?? -1, RANK[r as Role]);
+  }
+  return best;
 }
 
 /**
@@ -113,7 +138,7 @@ export function isViewAsSuperadmin(input: {
   userRole?: string | null;
 }): boolean {
   if (input.userRole === "admin") return true;
-  return input.memberRoles.some((r) => r === "superadmin");
+  return input.memberRoles.some((r) => r === "superadmin" || (!!r && r.split(",").some((p) => p.trim() === "superadmin")));
 }
 
 export type ParsedViewAsBody = { ok: true; role: ViewAsRole | null } | { ok: false; error: string };

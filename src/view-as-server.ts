@@ -13,9 +13,11 @@ import { viewAs } from "./view-as-schema";
 import {
   VIEW_AS_STAFF_ROLES,
   effectiveRole,
+  hasRole,
   hasViewAsHint,
   isViewAsRole,
   isViewAsSuperadmin,
+  staffRoleOf,
   staffViewAsValid,
   viewAsOptionsFor,
   type ViewAsRole,
@@ -37,6 +39,8 @@ type HeadersLike = Pick<Headers, "get">;
 // så almindelige brugere aldrig koster et ekstra opslag.
 
 const SUPERADMIN_TTL_MS = 60_000;
+/** Øges ved resetViewAsCaches, så et opslag, der var i gang, ikke skriver en gammel cache. */
+let cacheGeneration = 0;
 let superadminCache: { ids: Set<string>; at: number } | null = null;
 let superadminLoading: Promise<Set<string>> | null = null;
 
@@ -51,12 +55,13 @@ async function loadSuperadminIds(): Promise<Set<string>> {
 }
 
 async function fetchSuperadminIds(now: number): Promise<Set<string>> {
+  const gen = cacheGeneration;
   try {
     const rows = await db.all<{ id: string }>(sql`
-      select user_id as id from member where role = 'superadmin'
+      select user_id as id from member where (',' || replace(role, ' ', '') || ',') like '%,superadmin,%'
       union select id from user where role = 'admin'`);
     const ids = new Set(rows.map((r) => String(r.id)));
-    superadminCache = { ids, at: now };
+    if (gen === cacheGeneration) superadminCache = { ids, at: now };
     return ids;
   } catch (err) {
     console.error("[@simulant/auth] view-as: superadmin-opslag fejlede:", err instanceof Error ? err.message : String(err));
@@ -82,17 +87,24 @@ async function loadStaffMemberships(): Promise<Map<string, Map<string, string>>>
 }
 
 async function fetchStaffMemberships(now: number): Promise<Map<string, Map<string, string>>> {
+  const gen = cacheGeneration;
   try {
-    const roles = sql.join(VIEW_AS_STAFF_ROLES.map((r) => sql`${r}`), sql`, `);
+    // Også kommaseparerede roller ("member,workspace_admin").
+    const like = sql.join(
+      VIEW_AS_STAFF_ROLES.map((r) => sql`(',' || replace(role, ' ', '') || ',') like ${`%,${r},%`}`),
+      sql` or `,
+    );
     const rows = await db.all<{ user_id: string; organization_id: string; role: string }>(sql`
-      select user_id, organization_id, role from member where role in (${roles})`);
+      select user_id, organization_id, role from member where ${like}`);
     const byUser = new Map<string, Map<string, string>>();
     for (const r of rows) {
+      const staff = staffRoleOf(String(r.role));
+      if (!staff) continue;
       const m = byUser.get(String(r.user_id)) ?? new Map<string, string>();
-      m.set(String(r.organization_id), String(r.role));
+      m.set(String(r.organization_id), staff);
       byUser.set(String(r.user_id), m);
     }
-    staffCache = { byUser, at: now };
+    if (gen === cacheGeneration) staffCache = { byUser, at: now };
     return byUser;
   } catch (err) {
     console.error("[@simulant/auth] view-as: personale-opslag fejlede:", err instanceof Error ? err.message : String(err));
@@ -102,8 +114,11 @@ async function fetchStaffMemberships(now: number): Promise<Map<string, Map<strin
 
 /** Kun til tests. */
 export function resetViewAsCaches(): void {
+  cacheGeneration++;
   superadminCache = null;
   staffCache = null;
+  superadminLoading = null;
+  staffLoading = null;
 }
 
 /**
@@ -146,7 +161,7 @@ export async function staffRoleInOrg(
   } else {
     role = (await loadStaffMemberships()).get(userId)?.get(organizationId);
   }
-  return role && (VIEW_AS_STAFF_ROLES as readonly string[]).includes(role) ? (role as Role) : null;
+  return staffRoleOf(role);
 }
 
 /**
@@ -178,13 +193,11 @@ export async function isSuperadminForViewAs(userId: string, opts: { userRole?: s
   // user.role fra sessionen bruges ikke: den kan komme fra en gammel cookie-cache. Databasen
   // (cachen omfatter user.role = 'admin') er sandheden.
   if (!opts.fresh) return (await loadSuperadminIds()).has(userId);
-  const memberRows = await db
-    .select({ role: member.role })
-    .from(member)
-    .where(and(eq(member.userId, userId), eq(member.role, "superadmin")))
-    .limit(1);
+  const memberRows = (await db.select({ role: member.role }).from(member).where(eq(member.userId, userId))).filter((r) =>
+    hasRole(r.role, "superadmin"),
+  );
   const [u] = await db.select({ role: userTable.role }).from(userTable).where(eq(userTable.id, userId)).limit(1);
-  return isViewAsSuperadmin({ memberRoles: memberRows.map((r) => r.role), userRole: u?.role ?? null });
+  return isViewAsSuperadmin({ memberRoles: memberRows.map(() => "superadmin"), userRole: u?.role ?? null });
 }
 
 // --- Læs/skriv visningen -----------------------------------------------------------------------

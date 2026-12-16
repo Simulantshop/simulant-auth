@@ -326,3 +326,27 @@ test("vejleder: nedgraderet vejleder med varm cache, forældet skole i sessionsk
   assert.equal(await vs.isSuperadminForViewAs("ned", { userRole: "admin" }), false);
   assert.equal(await vs.isSuperadminForViewAs("ned", { userRole: "admin", fresh: true }), false);
 });
+
+test("vejleder med kommasepareret rolle (member,workspace_admin) kan se som elev", async () => {
+  vs.resetViewAsCaches();
+  await makeUser("komma", {});
+  await db.run(sql`insert into member (id, organization_id, user_id, role, created_at) values ('m-komma', 'org1', 'komma', 'member,workspace_admin', ${Date.now()})`);
+  await makeUser("kommasa", {});
+  await db.run(sql`insert into member (id, organization_id, user_id, role, created_at) values ('m-kommasa', 'org2', 'kommasa', 'member,superadmin', ${Date.now()})`);
+  const row = await ctx.internalAdapter.createSession("komma");
+  await db.run(sql`update session set active_organization_id = 'org1' where id = ${row.id}`);
+  const s = { session: { id: row.id, activeOrganizationId: "org1" }, user: { id: "komma", role: "user" } };
+  assert.equal(await vs.staffRoleInOrg("komma", "org1"), "workspace_admin");
+  assert.equal(await vs.staffRoleInOrg("komma", "org1", { fresh: true }), "workspace_admin");
+  await vs.writeViewAs({ sessionId: row.id, userId: "komma", role: "student", organizationId: "org1" });
+  const headers = new Headers({ cookie: "__Secure-better-auth.view_as=student" });
+  const va = await vs.getViewAs({ session: s, realRole: "member,workspace_admin", headers });
+  assert.equal(va.canViewAs, true);
+  assert.equal(va.selfRole, "workspace_admin");
+  assert.equal(va.viewAsRole, "student");
+  assert.equal(va.role, "student");
+  assert.equal(await vs.viewAsRoleForUser("komma"), "student");
+  // member,superadmin tæller som superadmin.
+  assert.equal(await vs.isSuperadminForViewAs("kommasa"), true);
+  assert.equal(await vs.isSuperadminForViewAs("kommasa", { fresh: true }), true);
+});
