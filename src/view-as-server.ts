@@ -309,12 +309,11 @@ export async function getViewAs<R extends string | null | undefined>(opts: {
   const sessionId = session?.session?.id;
   if (!session || !userId || !sessionId) return base;
   let selfRole: Role | null = null;
-  let activeOrganizationId: string | null = null;
   try {
     if (realRole === "superadmin") {
       selfRole = "superadmin";
     } else {
-      ({ selfRole, activeOrganizationId } = await viewAsSelfRole(session));
+      ({ selfRole } = await viewAsSelfRole(session));
     }
   } catch {
     selfRole = null;
