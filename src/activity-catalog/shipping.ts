@@ -14,5 +14,7 @@ export const shipping: AppCatalog = {
     { action: "shipment.reflection_saved", label: "Skriv en refleksion over dit fragtvalg", guide: "https://manual.simulant.shop/student/shipping/forsendelser" },
     { action: "manifest.downloaded", label: "Hent dagens manifest til afhentning", guide: "https://manual.simulant.shop/student/shipping/manifest" },
     { action: "shipments.exported", label: "Eksportér forsendelser til CSV", guide: "https://manual.simulant.shop/student/shipping/forsendelser" },
+    { action: "pickup.booked", label: "Bestil afhentning hos fragtfirmaet", guide: "https://manual.simulant.shop/student/shipping/forsendelser" },
+    { action: "pickup.cancelled", label: "Annullér en bestilt afhentning", guide: "https://manual.simulant.shop/student/shipping/forsendelser" },
   ],
 };

@@ -13,5 +13,9 @@ export const virk: AppCatalog = {
     { action: "message.deleted", label: "Slet et brev", guide: "https://manual.simulant.shop/student/virk/beskeder" },
     { action: "message.restored", label: "Gendan et slettet brev", guide: "https://manual.simulant.shop/student/virk/beskeder" },
     { action: "folder.deleted", label: "Slet en mappe", guide: "https://manual.simulant.shop/student/virk/mapper" },
+    { action: "company_people.updated", label: "Registrér en ændring i ejere og ledelse", guide: "https://manual.simulant.shop/student/virk" },
+    { action: "annual_report.draft_created", label: "Start en indberetning af årsrapporten", guide: "https://manual.simulant.shop/student/virk" },
+    { action: "annual_report.pdf_attached", label: "Vedhæft årsrapporten som PDF", guide: "https://manual.simulant.shop/student/virk" },
+    { action: "annual_report.submitted", label: "Indsend årsrapporten", guide: "https://manual.simulant.shop/student/virk" },
   ],
 };

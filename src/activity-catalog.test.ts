@@ -33,3 +33,10 @@ test("Expense: lån (loan.created) har en dansk tekst og tæller som nøglehandl
   assert.equal(loan?.label, "Opret et lån");
   assert.ok(ACTIVITY_CATALOG.expense.keyActions.some((k) => k.action === "template.create"));
 });
+
+test("Virk og Shipping: ejere, årsrapport og afhentning tæller som nøglehandlinger", () => {
+  const virk = ACTIVITY_CATALOG.virk.keyActions.map((k) => k.action);
+  for (const a of ["company_people.updated", "annual_report.draft_created", "annual_report.pdf_attached", "annual_report.submitted"]) assert.ok(virk.includes(a), a);
+  const shipping = ACTIVITY_CATALOG.shipping.keyActions.map((k) => k.action);
+  for (const a of ["pickup.booked", "pickup.cancelled"]) assert.ok(shipping.includes(a), a);
+});
