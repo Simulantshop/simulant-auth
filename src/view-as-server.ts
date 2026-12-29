@@ -249,9 +249,10 @@ export async function writeViewAs(input: {
 /**
  * Visningen for en bruger, når kun bruger-id'et kendes (aktivitet, guides). Elever koster ikke et
  * opslag (superadmin- og personale-cachen). Har brugeren flere sessioner, gælder den nyeste
- * gyldige visning.
+ * gyldige visning, medmindre `sessionId` er givet: så gælder kun visningen på netop den session (en
+ * demo på klassens computer må ikke mærke arbejdet på brugerens egen). Giv den, når den kendes.
  */
-export async function viewAsRoleForUser(userId: string): Promise<ViewAsRole | null> {
+export async function viewAsRoleForUser(userId: string, sessionId?: string | null): Promise<ViewAsRole | null> {
   if (!userId) return null;
   const superadmin = (await loadSuperadminIds()).has(userId);
   const staff = superadmin ? null : (await loadStaffMemberships()).get(userId);
@@ -261,7 +262,7 @@ export async function viewAsRoleForUser(userId: string): Promise<ViewAsRole | nu
       .select({ role: viewAs.role, organizationId: viewAs.organizationId, activeOrg: sessionTable.activeOrganizationId })
       .from(viewAs)
       .innerJoin(sessionTable, eq(sessionTable.id, viewAs.sessionId))
-      .where(and(eq(viewAs.userId, userId), gt(sessionTable.expiresAt, new Date())))
+      .where(and(eq(viewAs.userId, userId), gt(sessionTable.expiresAt, new Date()), sessionId ? eq(viewAs.sessionId, sessionId) : undefined))
       .orderBy(desc(viewAs.createdAt))
       .limit(5);
     for (const row of rows) {

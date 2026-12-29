@@ -3,6 +3,8 @@
  * inaktivitet. Ingen DB – testet i activity-logic.test.ts.
  */
 
+import { VIEW_AS_METADATA_KEY, isViewAsRole } from "./view-as-logic";
+
 /** Elever uden aktivitet i mere end så mange dage er "inaktive" og
  *  vises ikke på ranglisten (ejerbeslutning 4/12-2026). */
 export const INACTIVE_AFTER_DAYS = 60;
@@ -115,6 +117,17 @@ export function danishDay(ts: number): string {
 }
 
 /**
+ * SQL-udtryk (SQLite) for den danske kalenderdag af en ms-kolonne; samme svar som `danishDay`.
+ * Sommertid (UTC+2) fra sidste søndag i marts til sidste søndag i oktober, begge kl. 01 UTC.
+ */
+export function danishDaySql(column: string): string {
+  const s = `(${column} / 1000)`;
+  const lastSunday = (month: string) =>
+    `unixepoch(strftime('%Y', ${s}, 'unixepoch') || '-${month}-25', 'weekday 0', '+1 hour')`;
+  return `date(${s} + case when ${s} >= ${lastSunday("03")} and ${s} < ${lastSunday("10")} then 7200 else 3600 end, 'unixepoch')`;
+}
+
+/**
  * Mindste afstand mellem to presence-signaler, der tæller hver sit minut.
  * Lidt under 60 s, så et klientur, der pinger hvert 60. sekund, ikke mister
  * hvert andet minut på grund af netværksforsinkelse og timer-drift.
@@ -146,7 +159,10 @@ export function sanitizeMetadata(meta: Record<string, unknown> | undefined): str
     else clean[k] = JSON.parse(JSON.stringify(v ?? null));
   }
   const json = JSON.stringify(clean);
-  return json.length > 4000 ? JSON.stringify({ truncated: true }) : json;
+  if (json.length <= 4000) return json;
+  // Mærket fra "Vis som rolle" skal overleve afkortningen, ellers tæller demoen som rigtigt arbejde.
+  const viewAs = clean[VIEW_AS_METADATA_KEY];
+  return JSON.stringify({ truncated: true, ...(isViewAsRole(viewAs) ? { [VIEW_AS_METADATA_KEY]: viewAs } : {}) });
 }
 
 export const ACTION_PATTERN = /^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$/;

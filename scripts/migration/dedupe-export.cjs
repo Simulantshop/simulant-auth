@@ -16,6 +16,8 @@ for (const u of data.users) {
 }
 
 const drop = new Set();
+const orgsOf = (id) => new Map(data.memberships.filter((m) => m.userId === id).map((m) => [m.organizationId, m.role]));
+const conflicts = [];
 for (const [email, users] of byEmail) {
   if (users.length < 2) continue;
   // Sort: earliest signup wins. Tie-break by having a name.
@@ -26,10 +28,21 @@ for (const [email, users] of byEmail) {
     return (b.name ? 1 : 0) - (a.name ? 1 : 0);
   });
   const keep = users[0];
+  const kept = orgsOf(keep.id);
   for (let i = 1; i < users.length; i++) {
+    for (const [org, role] of orgsOf(users[i].id)) {
+      if (kept.get(org) !== role) conflicts.push(`${users[i].id}: ${role} i ${org} (${keep.id} har ${kept.get(org) ?? "intet medlemskab"})`);
+    }
     console.log(`drop ${users[i].id} (email=${email}, name="${users[i].name ?? ""}", keeping ${keep.id})`);
     drop.add(users[i].id);
   }
+}
+
+// Den konto, der fjernes, har medlemskaber, som den beholdte ikke har: stop, før filen overskrives.
+if (conflicts.length) {
+  console.error(`\nStoppet: ${conflicts.length} medlemskab(er) ville gå tabt. Filen er ikke ændret. Afstem dem først:`);
+  for (const c of conflicts) console.error(`  ${c}`);
+  process.exit(1);
 }
 
 const before = {

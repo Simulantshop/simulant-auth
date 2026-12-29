@@ -17,24 +17,45 @@
  * organisation i auth, kun handlinger fra før appens første live-række
  * (så intet tælles dobbelt), og hver række får metadata
  * {"backfill":true,"source":"<app>:<tabel>:<id>"}. Idempotent: kilder der
- * allerede findes springes over. Rul tilbage med:
+ * allerede findes springes over, også hvis to kørsler er i gang samtidig.
+ * Fejler en app, skrives resten, og scriptet slutter med fejlkode 1.
  *
- *   delete from activity_event where json_extract(metadata,'$.backfill')=1
+ * Hver kørsel har sit eget id (metadata.run, skrives ud ved start og slut).
+ * Rul kun den kørsel tilbage med:
+ *
+ *   delete from activity_event
+ *   where json_extract(metadata,'$.backfill')=1 and json_extract(metadata,'$.run')='<id>'
+ *
+ * Slet aldrig på backfill=1 alene: det fjerner alle tidligere importer.
+ * Rækker fra før 29/12-2026 har intet run-id.
  */
+import { randomUUID } from "node:crypto";
 import { mkdirSync, statfsSync, writeFileSync } from "node:fs";
 import { ACTION_PATTERN, sanitizeMetadata } from "../src/activity-logic";
 import { EXTRACTORS } from "./backfill-activity/index";
 import type { AuthUser, BackfillEvent, Ctx, Row } from "./backfill-activity/types";
 
 const argv = process.argv.slice(2);
-const flag = (n: string) => argv.includes(n);
-const opt = (n: string) => {
-  const i = argv.indexOf(n);
-  return i >= 0 ? argv[i + 1] : undefined;
-};
-const APPLY = flag("--apply");
-const ONLY = opt("--app")?.split(",");
-const SAMPLES = Number(opt("--samples") ?? 0);
+/** Ukendte argumenter og manglende værdier afvises, så en slåfejl aldrig bliver til "alle apps". */
+function parseArgs(args: string[]): { apply: boolean; only?: string[]; samples: number } {
+  const out: { apply: boolean; only?: string[]; samples: number } = { apply: false, samples: 0 };
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i];
+    if (a === "--apply") out.apply = true;
+    else if (a === "--app") {
+      const known = new Set(EXTRACTORS.flatMap((e) => [e.app, e.db, ...(e.sourcePrefix ? [e.sourcePrefix] : [])]));
+      const names = (args[++i] ?? "").split(",").map((n) => n.trim());
+      const bad = names.filter((n) => !known.has(n));
+      if (bad.length) throw new Error(`--app kræver en kendt app (fik "${bad.join(",")}"). Kendte: ${[...known].join(", ")}`);
+      out.only = names;
+    } else if (a === "--samples") {
+      out.samples = Number(args[++i]);
+      if (!Number.isInteger(out.samples) || out.samples < 0) throw new Error("--samples kræver et tal");
+    } else throw new Error(`Ukendt argument: ${a}`);
+  }
+  return out;
+}
+const RUN_ID = randomUUID();
 const BATCH = 200;
 
 // ---------- libsql over HTTP ----------
@@ -124,15 +145,17 @@ function roleFor(auth: Awaited<ReturnType<typeof loadAuth>>, userId: string, org
 
 /** Extractorens metadata + backfill/source; falder tilbage til kun de to, hvis den bliver for stor. */
 function backfillMetadata(e: { metadata?: Record<string, unknown>; source: string }): string {
-  const full = sanitizeMetadata({ ...(e.metadata ?? {}), backfill: true, source: e.source })!;
-  return JSON.parse(full).source === e.source ? full : JSON.stringify({ backfill: true, source: e.source });
+  const full = sanitizeMetadata({ ...(e.metadata ?? {}), backfill: true, source: e.source, run: RUN_ID })!;
+  return JSON.parse(full).source === e.source ? full : JSON.stringify({ backfill: true, source: e.source, run: RUN_ID });
 }
 
 // ---------- main ----------
 type Skip = "no_user" | "no_org" | "bad_action" | "bad_time" | "after_cutoff" | "exists" | "duplicate";
 
 async function main() {
+  const { apply: APPLY, only: ONLY, samples: SAMPLES } = parseArgs(argv);
   const started = Date.now();
+  console.log(`Kørsel: ${RUN_ID}`);
   const auth = await loadAuth();
   const existing = new Set(
     (await query("auth", "select json_extract(metadata,'$.source') as s from activity_event where json_extract(metadata,'$.backfill')=1")).map((r) => String(r.s)),
@@ -145,9 +168,11 @@ async function main() {
   const toInsert: Array<BackfillEvent & { app: string; role: string | null }> = [];
   const summary: Record<string, unknown>[] = [];
   const seen = new Set<string>();
+  const failed: string[] = [];
 
   for (const ex of EXTRACTORS) {
-    if (ONLY && !ONLY.includes(ex.app) && !ONLY.includes(ex.db)) continue;
+    const prefix = ex.sourcePrefix ?? ex.app;
+    if (ONLY && ![ex.app, ex.db, prefix].some((n) => ONLY.includes(n))) continue;
     const ctx: Ctx = {
       q: (sql, args) => query(ex.db, sql, args),
       qDb: (db, sql, args) => query(db, sql, args),
@@ -164,13 +189,14 @@ async function main() {
     } catch (err) {
       console.error(`!! ${ex.app}: extractor fejlede: ${(err as Error).message}`);
       summary.push({ app: ex.app, error: (err as Error).message });
+      failed.push(ex.app);
       continue;
     }
-    const cutoff = firstLive.get(ex.app) ?? started;
+    const cutoff = Math.min(firstLive.get(ex.app) ?? started, firstLive.get(prefix) ?? started);
     const skips: Partial<Record<Skip, number>> = {};
     const kept: typeof toInsert = [];
     for (const e of events) {
-      const source = `${ex.app}:${e.source}`;
+      const source = `${prefix}:${e.source}`;
       let why: Skip | null = null;
       if (!ACTION_PATTERN.test(e.action)) why = "bad_action";
       else if (!e.userId || !auth.byId.has(e.userId)) why = "no_user";
@@ -213,6 +239,10 @@ async function main() {
   }
 
   console.log(`\nI alt: ${toInsert.length} nye rækker (${APPLY ? "SKRIVES" : "dry-run"})`);
+  if (failed.length) {
+    process.exitCode = 1;
+    console.error(`!! Ikke læst (mangler i importen): ${failed.join(", ")}`);
+  }
   if (!APPLY || !toInsert.length) return;
 
   // Backup af hele activity_event før skrivning.
@@ -258,11 +288,24 @@ async function main() {
       );
     }
     const values = chunk.map(() => "(?,?,?,?,?,?,?,?,?,?,?,?,?)").join(",");
-    await pipeline("auth", [{ sql: `insert into activity_event (${cols}) values ${values}`, args }]);
-    done += chunk.length;
-    if (done % 2000 < BATCH) console.log(`  skrevet ${done}/${toInsert.length}`);
+    // Kilden tjekkes igen i selve indsættelsen: en anden kørsel kan have skrevet den siden opslaget.
+    // SQLite kører én skrivning ad gangen, og opslaget bruger indekset (user_id, app, created_at).
+    const [rows] = await pipeline("auth", [{
+      sql: `with v(${cols}) as (values ${values})
+        insert into activity_event (${cols}) select ${cols} from v
+        where not exists (
+          select 1 from activity_event x
+          where x.user_id = v.user_id and x.app = v.app and x.created_at = v.created_at
+            and json_extract(x.metadata, '$.backfill') = 1
+            and json_extract(x.metadata, '$.source') = json_extract(v.metadata, '$.source'))
+        returning id`,
+      args,
+    }]);
+    done += rows.length;
+    if ((i + chunk.length) % 2000 < BATCH) console.log(`  behandlet ${i + chunk.length}/${toInsert.length}`);
   }
-  console.log(`Færdig: ${done} rækker skrevet.`);
+  console.log(`Færdig: ${done} rækker skrevet, ${toInsert.length - done} fandtes allerede.`);
+  console.log(`Rul kun denne kørsel tilbage: delete from activity_event where json_extract(metadata,'$.backfill')=1 and json_extract(metadata,'$.run')='${RUN_ID}'`);
 }
 
 if (import.meta.main) {

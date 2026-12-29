@@ -9,15 +9,20 @@ compatible `stack-export.json` (the format is plain JSON — schema in
 ## Files
 
 - `import-to-better-auth.ts` — reads `stack-export.json`, inserts users +
-  organizations + memberships into the auth DB. Idempotent on `id`. Users
+  organizations + memberships into the auth DB. Idempotent on `id`. Stops
+  before the first write if a membership points at a user or organization
+  that cannot be imported. Users
   arrive with `password = NULL` so they go through the forgot-password
   flow on first sign-in.
 - `dedupe-export.cjs` — collapses duplicate-email users in
   `stack-export.json` (keep earliest signup with name, drop the rest).
   Run before `import-to-better-auth.ts` if Better-Auth's unique-email
   constraint barks at the data.
-- `truncate-and-import.cjs` — wipes auth tables then runs the importer.
-  Use for a fresh re-import only — destructive.
+  Stops without touching the file if a dropped user has a membership (or
+  role) the kept user lacks.
+- `truncate-and-import.cjs` is blocked. It wiped every user, organization
+  and login before importing; the migration is done, so it only prints a
+  message and exits 1.
 
 ## Required env
 

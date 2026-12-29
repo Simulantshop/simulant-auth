@@ -31,6 +31,7 @@ await recordActivity({
   role,                            // student, workspace_admin …
   target: { type: "transfer", id: t.id, label: "Husleje december" },
   metadata: { amount: 1250 },      // aldrig kodeord, kortnumre, CPR, tokens
+  sessionId: session.session.id,   // "Vis som rolle" gælder så kun i netop denne session
 });
 ```
 
@@ -89,6 +90,9 @@ export function PresencePing({ endpoint = "/api/activity/presence", everyMs = 60
   return null;
 }
 ```
+
+`recordPresence` tager også `sessionId`. Uden den slås "Vis som rolle" op på tværs af brugerens
+sessioner, så en demo på én computer også mærker arbejdet på en anden.
 
 Husk at undtage routen fra login-proxyen, hvis den sender anonyme videre
 (den svarer selv 401).

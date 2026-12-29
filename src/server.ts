@@ -1,8 +1,9 @@
 import "server-only";
-import { and, asc, eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { auth } from "./auth";
 import type { Session } from "./auth";
 import { db, schema } from "./db";
+import { firstActiveMembershipOrg } from "./default-org";
 import { parseOrgMetadata, type OrgMetadata } from "./org-metadata";
 import { switcherOrgs } from "./org-access";
 
@@ -100,25 +101,9 @@ async function selectOrgByIdUnscoped(orgId: string): Promise<RawOrgRow | null> {
   return rows[0] ?? null;
 }
 
-async function selectFirstMembershipOrg(
-  userId: string,
-): Promise<RawOrgRow | null> {
-  const rows = (await db
-    .select(ORG_COLUMNS)
-    .from(schema.member)
-    .innerJoin(
-      schema.organization,
-      eq(schema.member.organizationId, schema.organization.id),
-    )
-    .where(eq(schema.member.userId, userId))
-    .orderBy(asc(schema.member.createdAt), asc(schema.member.id))
-    .limit(1)) as RawOrgRow[];
-  return rows[0] ?? null;
-}
-
 /**
  * Resolve the active organization id for a user: `activeOrganizationId` when
- * set, else the user's FIRST membership. Returns `null` when the user belongs
+ * set, else the user's FIRST membership in a school that is not archived. Returns `null` when the user belongs
  * to no org, or on any DB error (caller degrades gracefully).
  */
 export async function resolveActiveOrgId(
@@ -131,7 +116,8 @@ export async function resolveActiveOrgId(
 /**
  * Resolve the full active organization (active-or-first-membership) with parsed
  * metadata. DB errors degrade to `null`. When `activeOrganizationId` points at
- * a readable org it wins; otherwise the user's first membership is used.
+ * a readable org it wins; otherwise the user's first non-archived membership is
+ * used (same rule as the default at sign-in, see default-org.ts).
  */
 export async function resolveActiveOrg(
   userId: string,
@@ -145,7 +131,7 @@ export async function resolveActiveOrg(
       if (!org && activeOrganizationId !== process.env.SIMULANT_ADMIN_TEAM_ID && (await isPlatformSuperadmin(userId))) {
         org = await selectOrgByIdUnscoped(activeOrganizationId);
       }
-    } else org = await selectFirstMembershipOrg(userId);
+    } else org = await firstActiveMembershipOrg(userId);
     if (!org || parseOrgMetadata(org.metadata).archived) return null;
     return {
       id: org.id,

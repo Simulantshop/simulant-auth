@@ -68,6 +68,11 @@ async function main() {
     `Loaded stack-export.json (exported ${data.exportedAt}): ${data.counts.users} users, ${data.counts.teams} teams, ${data.counts.memberships} memberships`,
   );
 
+  // Stop før første skrivning, hvis et medlemskab peger på en bruger eller skole, der ikke bliver
+  // importeret (fx en bruger uden mail). Ellers stopper importen midtvejs på fremmednøglen.
+  const importable = new Set(data.users.filter((u) => u.email).map((u) => u.id));
+  const teams = new Set(data.teams.map((t) => t.id));
+
   // Pre-flight count of what's already in target
   const existingUsers = await db.select({ id: schema.user.id }).from(schema.user);
   const existingOrgs = await db.select({ id: schema.organization.id }).from(schema.organization);
@@ -76,6 +81,15 @@ async function main() {
   );
   const existingUserIds = new Set(existingUsers.map((u) => u.id));
   const existingOrgIds = new Set(existingOrgs.map((o) => o.id));
+  const orphans = data.memberships.filter(
+    (m) =>
+      !(importable.has(m.userId) || existingUserIds.has(m.userId)) ||
+      !(teams.has(m.organizationId) || existingOrgIds.has(m.organizationId)),
+  );
+  if (orphans.length) {
+    for (const m of orphans.slice(0, 20)) console.error(`  medlemskab uden bruger eller skole: ${m.userId} i ${m.organizationId}`);
+    throw new Error(`${orphans.length} medlemskab(er) peger på en bruger eller skole, der ikke kan importeres. Intet er skrevet.`);
+  }
   const existingOrgSlugs = new Set<string>();
   if (existingOrgs.length > 0) {
     const rows = await db.select({ slug: schema.organization.slug }).from(schema.organization);
@@ -149,8 +163,6 @@ async function main() {
       membersSkipped++;
       continue;
     }
-    // Skip if either side missing
-    if (!existingUserIds.has(m.userId) && !data.users.find((u) => u.id === m.userId)) continue;
     await db.insert(schema.member).values({
       id: randomUUID(),
       organizationId: m.organizationId,
@@ -158,6 +170,8 @@ async function main() {
       role: m.role,
       createdAt: new Date(m.createdAt),
     });
+    // Samme medlemskab kan stå flere gange i eksporten.
+    existingMemberKey.add(key);
     membersInserted++;
   }
   console.log(`Members: inserted ${membersInserted}, skipped (already present) ${membersSkipped}`);

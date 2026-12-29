@@ -40,6 +40,7 @@
 //        navigate: url => location.assign(url) })} />
 //   MyCard bruger forcedCardModel(props) til tekster og knapper; luk-knappen (model.closeLabel) kalder skipTour.
 
+import { showTourSaveFailed, type TourSaveFailure } from "./onboarding-tour-save-notice";
 import { JOURNEY_HOME, localizeJourneySystem, type JourneyLocale, type JourneySystem } from "./onboarding";
 
 type Side =
@@ -248,7 +249,8 @@ export const FORCED_TOUR_PROVIDER_PROPS = {
 
 /**
  * onComplete/onSkip til <NextStep>. Gennemført gemmes kun via onComplete (sidste trin), derefter
- * sendes brugeren videre til næste system. onSkip (kortets "Luk – fortsæt senere" → skipTour)
+ * sendes brugeren videre til næste system. Kan det ikke gemmes, sendes brugeren ikke videre af sig
+ * selv: `onSaveFailed` (standard: en besked i siden med "Prøv igen" og "Fortsæt uden at gemme"). onSkip (kortets "Luk – fortsæt senere" → skipTour)
  * kalder onClosed, som gemmer lukket – aldrig gennemført. Fejl ved lukning sluges, så de aldrig
  * blokerer appen.
  */
@@ -263,23 +265,44 @@ export function forcedTourHandlers(opts: {
   navigate?: (url: string) => void;
   /** Antal forsøg på at gemme (standard 3). */
   attempts?: number;
+  /** Ventetid før andet forsøg i ms; fordobles for hvert forsøg (standard 400). */
+  retryDelayMs?: number;
+  /** Alle forsøg fejlede. Udeladt = fælles besked i siden (showTourSaveFailed). */
+  onSaveFailed?: (failure: TourSaveFailure) => void;
+  /** Sprog for den fælles besked (udeladt = sidens lang). */
+  locale?: JourneyLocale | string | null;
 }): {
   onComplete: (tourName: string | null) => Promise<void>;
   onSkip: (step: number, tourName: string | null) => Promise<void>;
 } {
   const attempts = Math.max(1, opts.attempts ?? 3);
+  const retryDelayMs = opts.retryDelayMs ?? 400;
+  const leaves = !!(opts.next && opts.navigate);
+  const goOn = () => {
+    if (opts.next && opts.navigate) opts.navigate(opts.next.url);
+  };
+  const save = async (): Promise<boolean> => {
+    for (let i = 0; i < attempts; i++) {
+      if (i > 0 && retryDelayMs > 0) await new Promise((resolve) => setTimeout(resolve, retryDelayMs * 2 ** (i - 1)));
+      try {
+        await opts.onCompleted();
+        return true;
+      } catch (err) {
+        if (i === attempts - 1) console.error("[onboarding] Kunne ikke gemme gennemført rundtur:", err);
+      }
+    }
+    return false;
+  };
+  const saveAndGoOn = async (): Promise<boolean> => {
+    const saved = await save();
+    if (saved) goOn();
+    return saved;
+  };
   return {
     async onComplete(tourName) {
       if (tourName !== opts.tour) return;
-      for (let i = 0; i < attempts; i++) {
-        try {
-          await opts.onCompleted();
-          break;
-        } catch (err) {
-          if (i === attempts - 1) console.error("[onboarding] Kunne ikke gemme gennemført rundtur:", err);
-        }
-      }
-      if (opts.next && opts.navigate) opts.navigate(opts.next.url);
+      if (await saveAndGoOn()) return;
+      (opts.onSaveFailed ?? showTourSaveFailed)({ retry: saveAndGoOn, skip: goOn, leaves, locale: opts.locale });
     },
     async onSkip(step, tourName) {
       if (tourName !== opts.tour || !opts.onClosed) return;

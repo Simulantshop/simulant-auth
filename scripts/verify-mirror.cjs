@@ -45,6 +45,11 @@ const data = require("../stack-export.json");
     `MEMBERSHIPS:  Stack=${stackMembershipKeys.size}  DB=${dbMembershipKeys.size}  missing=${memberMissing.length}  extra=${memberExtra.length}`,
   );
 
+  // Et Set skjuler dubletter, så de tælles for sig.
+  const memberDuplicates = dbMembers.rows.length - dbMembershipKeys.size;
+  console.log(`DUPLICATE MEMBERSHIPS IN DB: ${memberDuplicates}`);
+  if (memberDuplicates > 0) process.exitCode = 1;
+
   if (userExtra.length) {
     console.log(`\nExtra user IDs in DB (not in Stack):`);
     for (const id of userExtra.slice(0, 10)) console.log(`  ${id}`);

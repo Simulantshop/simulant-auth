@@ -97,3 +97,22 @@ test("getOnboardingForUsers handles empty input and many ids", async () => {
   assert.equal(many?.size, 451);
   assert.equal(many?.get("u1")?.[0].system, "my");
 });
+
+test("en ældre version kan ikke gøre en nyere, kun startet version gennemført", async () => {
+  await db.run(sql.raw("INSERT INTO `user` (`id`) VALUES ('v1')"));
+  await markSystemStarted("v1", "expense", 2);
+  await markSystemCompleted("v1", "expense", 1);
+  let [row] = (await getOnboarding("v1"))!;
+  assert.deepEqual([row.version, row.completedAt], [2, null]);
+  await markSystemCompleted("v1", "expense", 2);
+  [row] = (await getOnboarding("v1"))!;
+  assert.ok(row.completedAt instanceof Date);
+  const before = row.completedAt.getTime();
+  // Den gamle fane bagefter ændrer intet, og version 1 løftes stadig til 2 ved en ny gennemførelse.
+  await markSystemCompleted("v1", "expense", 1);
+  [row] = (await getOnboarding("v1"))!;
+  assert.deepEqual([row.version, row.completedAt?.getTime()], [2, before]);
+  await markSystemCompleted("v1", "task", 1);
+  await markSystemCompleted("v1", "task", 2);
+  assert.equal((await getOnboarding("v1"))!.find((r) => r.system === "task")?.version, 2);
+});

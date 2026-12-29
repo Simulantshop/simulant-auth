@@ -44,8 +44,13 @@ export interface BackfillEvent {
 }
 
 export interface Extractor {
-  /** App-slug som i activity_event.app (fx "insurance", ikke "efforsikring"). */
+  /** App-slug som appen selv logger live (activity_event.app, fx "efforsikring"). */
   app: string;
+  /**
+   * Præfiks i kildenøglen, når det ikke er `app`. Må aldrig ændres for en app, der allerede er
+   * importeret: nøglen er det, der forhindrer, at samme handling importeres igen.
+   */
+  sourcePrefix?: string;
   /** Hvilken DB-nøgle (DB_<NAVN>_URL) appen ligger i. */
   db: string;
   run(ctx: Ctx): Promise<BackfillEvent[]>;

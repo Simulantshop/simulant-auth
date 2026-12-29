@@ -5,13 +5,21 @@ import { isValidSystemSlug, type OnboardingProgress } from "./onboarding";
 import { viewAsRoleForUser } from "./view-as-server";
 import { onboardingRowsForView, viewAsSystemKey } from "./view-as-logic";
 
+export interface OnboardingSessionOptions {
+  /**
+   * Sessionens id (session.session.id). Så gælder "Vis som rolle" kun, hvis den er valgt i netop denne
+   * session. Giv den i alle kald eller i ingen, så læsning og skrivning bruger samme nøgle.
+   */
+  sessionId?: string | null;
+}
+
 /**
  * "Vis som rolle": ser en superadmin Simulant som en anden rolle, læses og skrives rundturens
  * fremdrift under en egen nøgle pr. rolle (`va:<rolle>:<system>`) på den rigtige bruger. Demoen viser
  * da rundturen som en ny bruger i rollen ville se den, og superadminens egne guides røres ikke.
  */
-async function storageKey(userId: string, system: string): Promise<string> {
-  const viewAs = await viewAsRoleForUser(userId);
+async function storageKey(userId: string, system: string, opts?: OnboardingSessionOptions): Promise<string> {
+  const viewAs = await viewAsRoleForUser(userId, opts?.sessionId);
   return viewAs ? viewAsSystemKey(system, viewAs) : system;
 }
 
@@ -35,7 +43,7 @@ function assertArgs(userId: string, system: string, version: number): void {
  * vælge ikke at tvinge en rundtur igennem, når fremdriften ikke kan læses (ellers ville et
  * udfald låse brugeren i en rundtur, der ikke kan gemmes).
  */
-export async function getOnboarding(userId: string): Promise<OnboardingProgress[] | null> {
+export async function getOnboarding(userId: string, opts?: OnboardingSessionOptions): Promise<OnboardingProgress[] | null> {
   if (!userId) return [];
   try {
     const rows = await db
@@ -47,7 +55,7 @@ export async function getOnboarding(userId: string): Promise<OnboardingProgress[
       })
       .from(onboardingProgress)
       .where(eq(onboardingProgress.userId, userId));
-    return onboardingRowsForView(rows, await viewAsRoleForUser(userId));
+    return onboardingRowsForView(rows, await viewAsRoleForUser(userId, opts?.sessionId));
   } catch (err) {
     console.error(
       "[@simulant/auth] getOnboarding failed:",
@@ -61,9 +69,9 @@ export async function getOnboarding(userId: string): Promise<OnboardingProgress[
  * Noterer at rundturen i et system er startet. Ændrer ikke en eksisterende række (et allerede
  * gennemført system bliver ikke "ugennemført" af en genafspilning). Tæller aldrig som set.
  */
-export async function markSystemStarted(userId: string, system: string, version = 1): Promise<void> {
+export async function markSystemStarted(userId: string, system: string, version = 1, opts?: OnboardingSessionOptions): Promise<void> {
   assertArgs(userId, system, version);
-  await insertStarted(userId, await storageKey(userId, system), version);
+  await insertStarted(userId, await storageKey(userId, system, opts), version);
 }
 
 async function insertStarted(userId: string, system: string, version: number): Promise<void> {
@@ -75,11 +83,12 @@ async function insertStarted(userId: string, system: string, version: number): P
 
 /**
  * Markerer rundturen i et system som gennemført. Kaldes kun, når brugeren har gennemført
- * sidste trin (aldrig ved start eller afbrydelse). Versionen sænkes aldrig.
+ * sidste trin (aldrig ved start eller afbrydelse). Versionen sænkes aldrig, og en ældre version end
+ * den gemte ændrer intet.
  */
-export async function markSystemCompleted(userId: string, system: string, version = 1): Promise<void> {
+export async function markSystemCompleted(userId: string, system: string, version = 1, opts?: OnboardingSessionOptions): Promise<void> {
   assertArgs(userId, system, version);
-  system = await storageKey(userId, system);
+  system = await storageKey(userId, system, opts);
   const now = new Date();
   await db
     .insert(onboardingProgress)
@@ -87,7 +96,8 @@ export async function markSystemCompleted(userId: string, system: string, versio
     .onConflictDoUpdate({
       target: [onboardingProgress.userId, onboardingProgress.system],
       set: {
-        completedAt: now,
+        // En ældre version (gammel fane) må ikke gøre en nyere, kun startet version gennemført.
+        completedAt: sql`case when ${version} >= ${onboardingProgress.version} then ${now.getTime()} else ${onboardingProgress.completedAt} end`,
         version: sql`max(${onboardingProgress.version}, ${version})`,
       },
     });
@@ -100,9 +110,9 @@ export async function markSystemCompleted(userId: string, system: string, versio
  * (scripts/add-onboarding-closed-columns.cjs); ellers gemmes kun "startet", og der kastes ikke.
  * Returnerer om lukningen blev gemt.
  */
-export async function markSystemClosed(userId: string, system: string, version = 1): Promise<boolean> {
+export async function markSystemClosed(userId: string, system: string, version = 1, opts?: OnboardingSessionOptions): Promise<boolean> {
   assertArgs(userId, system, version);
-  system = await storageKey(userId, system);
+  system = await storageKey(userId, system, opts);
   await insertStarted(userId, system, version);
   try {
     await db.run(sql`UPDATE onboarding_progress

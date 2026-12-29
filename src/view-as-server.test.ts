@@ -350,3 +350,37 @@ test("vejleder med kommasepareret rolle (member,workspace_admin) kan se som elev
   assert.equal(await vs.isSuperadminForViewAs("kommasa"), true);
   assert.equal(await vs.isSuperadminForViewAs("kommasa", { fresh: true }), true);
 });
+
+test("demo i én session påvirker ikke aktivitet og guides i en anden, når appen giver sessionId", async () => {
+  vs.resetViewAsCaches();
+  await makeUser("demo", { memberRole: "workspace_admin" });
+  const mk = async () => {
+    const row = await ctx.internalAdapter.createSession("demo");
+    await db.run(sql`update session set active_organization_id = 'org1' where id = ${row.id}`);
+    return row.id;
+  };
+  const klassen = await mk();
+  const egen = await mk();
+  await vs.writeViewAs({ sessionId: klassen, userId: "demo", role: "student", organizationId: "org1" });
+
+  assert.equal(await vs.viewAsRoleForUser("demo", klassen), "student");
+  assert.equal(await vs.viewAsRoleForUser("demo", egen), null);
+  assert.equal(await vs.viewAsRoleForUser("demo"), "student", "uden sessionId som hidtil");
+
+  const act = { app: "nordbank", action: "transfer.sent", userId: "demo", organizationId: "org1" };
+  await recordActivity({ ...act, sessionId: klassen });
+  await recordPresence({ app: "nordbank", userId: "demo", organizationId: "org1", sessionId: klassen });
+  assert.deepEqual(await getAppStats("org1", "demo"), []);
+  await recordActivity({ ...act, sessionId: egen });
+  await recordPresence({ app: "nordbank", userId: "demo", organizationId: "org1", sessionId: egen });
+  const [stats] = await getAppStats("org1", "demo");
+  assert.deepEqual([stats.actions, stats.minutes, stats.activeDays], [1, 1, 1]);
+
+  await markSystemCompleted("demo", "nordbank", 1, { sessionId: egen });
+  assert.deepEqual((await getOnboarding("demo", { sessionId: egen }))?.map((r) => r.system), ["nordbank"]);
+  assert.deepEqual(await getOnboarding("demo", { sessionId: klassen }), []);
+
+  // En anden brugers session giver aldrig en visning, og en elev får den heller ikke med sessionId.
+  assert.equal(await vs.viewAsRoleForUser("sa", klassen), null);
+  assert.equal(await vs.viewAsRoleForUser("elev", klassen), null);
+});

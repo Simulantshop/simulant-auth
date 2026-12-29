@@ -36,7 +36,8 @@
     "drizzle:push": "drizzle-kit push",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "bun run scripts/migrate.ts",
-    "test:session-indexes": "bun test tests/session-cascade-indexes.test.ts"
+    "test:session-indexes": "bun test tests/session-cascade-indexes.test.ts",
+    "test:scripts": "bun test tests/backfill-activity.test.ts tests/migration-scripts.test.ts"
   },
   "peerDependencies": {
     "@libsql/client": ">=0.14.0 <1",

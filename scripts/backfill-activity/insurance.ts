@@ -21,7 +21,9 @@ const MIRRORED = ["policy.create", "policy.cancel", "damage.report", "damage.ans
 const BUNDLE_DISCOUNT_MIN_POLICIES = 3;
 
 export const insurance: Extractor = {
-  app: "insurance",
+  app: "efforsikring",
+  // Den første import (4/12-2026) brugte "insurance"; nøglerne skal blive ved med at passe.
+  sourcePrefix: "insurance",
   db: "efforsikring",
   async run(ctx) {
     const rows = await ctx.q(

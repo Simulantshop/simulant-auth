@@ -7,8 +7,9 @@ import type { Jwk } from "better-auth/plugins";
 import { APIError, createAuthMiddleware } from "better-auth/api";
 import { passkey } from "@better-auth/passkey";
 import { oauthProvider } from "@better-auth/oauth-provider";
-import { asc, eq, and, isNull } from "drizzle-orm";
+import { eq, and, isNull } from "drizzle-orm";
 import { db } from "./db";
+import { firstActiveMembershipOrg } from "./default-org";
 import { member, session as sessionTable } from "./schema";
 import {
   ac,
@@ -92,14 +93,7 @@ async function ensureActiveOrganizationOnSession(
   if (!userId || !sessionId) return activeOrganizationId;
   if (activeOrganizationId) return activeOrganizationId;
 
-  const [firstMembership] = await db
-    .select({ organizationId: member.organizationId })
-    .from(member)
-    .where(eq(member.userId, userId))
-    .orderBy(asc(member.createdAt), asc(member.id))
-    .limit(1);
-
-  const organizationId = firstMembership?.organizationId ?? null;
+  const organizationId = await getFirstOrganizationIdForUser(userId);
   if (!organizationId) return null;
 
   await db
@@ -117,15 +111,9 @@ async function ensureActiveOrganizationOnSession(
   return organizationId;
 }
 
+/** Standardskolen ved login: ældste medlemskab i en skole, der ikke er arkiveret. */
 async function getFirstOrganizationIdForUser(userId: string): Promise<string | null> {
-  const [firstMembership] = await db
-    .select({ organizationId: member.organizationId })
-    .from(member)
-    .where(eq(member.userId, userId))
-    .orderBy(asc(member.createdAt), asc(member.id))
-    .limit(1);
-
-  return firstMembership?.organizationId ?? null;
+  return (await firstActiveMembershipOrg(userId))?.id ?? null;
 }
 
 async function ensureActiveOrganizationOnCreatedSession(createdSession: {

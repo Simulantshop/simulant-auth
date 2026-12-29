@@ -9,12 +9,15 @@
 import { and, desc, eq, gte, sql } from "drizzle-orm";
 import { db } from "./db";
 import { activityEvent, activityPresence, type ActivityEvent } from "./activity-schema";
-import { ACTION_PATTERN, PRESENCE_MIN_GAP_MS, danishDay, sanitizeMetadata, type UserAppStats } from "./activity-logic";
+import { ACTION_PATTERN, PRESENCE_MIN_GAP_MS, danishDay, danishDaySql, sanitizeMetadata, type UserAppStats } from "./activity-logic";
 import { viewAsRoleForUser } from "./view-as-server";
 import { NOT_VIEW_AS_SQL, markViewAsMetadata } from "./view-as-logic";
 
 /** Udelukker handlinger lavet under "Vis som rolle" fra fremgang, rangliste og grafer. */
 const notViewAs = sql.raw(` and ${NOT_VIEW_AS_SQL}`);
+
+/** Dansk kalenderdag for created_at (serverens egen tidszone er UTC og kan ikke bruges). */
+const eventDay = sql.raw(danishDaySql("created_at"));
 
 export interface RecordActivityInput {
   app: string;
@@ -29,6 +32,11 @@ export interface RecordActivityInput {
   target?: { type: string; id?: string | number | null; label?: string | null } | null;
   /** Ingen hemmeligheder; felter der ligner det fjernes automatisk. */
   metadata?: Record<string, unknown>;
+  /**
+   * Sessionens id (session.session.id). Så gælder "Vis som rolle" kun, hvis den er valgt i netop denne
+   * session. Udeladt: brugerens nyeste visning på tværs af sessioner.
+   */
+  sessionId?: string | null;
 }
 
 export async function recordActivity(input: RecordActivityInput): Promise<void> {
@@ -40,7 +48,7 @@ export async function recordActivity(input: RecordActivityInput): Promise<void> 
     }
     // Ser en superadmin Simulant som en anden rolle, registreres den rigtige bruger stadig, men
     // handlingen mærkes (metadata.viewAsRole), så den ikke tæller som en rigtig elevs fremgang.
-    const viewAs = await viewAsRoleForUser(input.userId);
+    const viewAs = await viewAsRoleForUser(input.userId, input.sessionId);
     await db.insert(activityEvent).values({
       app: input.app,
       action: input.action,
@@ -64,6 +72,11 @@ export interface RecordPresenceInput {
   app: string;
   userId: string;
   organizationId?: string | null;
+  /**
+   * Sessionens id (session.session.id). Så gælder "Vis som rolle" kun, hvis den er valgt i netop denne
+   * session. Udeladt: brugerens nyeste visning på tværs af sessioner.
+   */
+  sessionId?: string | null;
 }
 
 /** Tæller ét minut, hvis det forrige talte signal er ≥ ca. 60 s gammelt (PRESENCE_MIN_GAP_MS). */
@@ -71,7 +84,7 @@ export async function recordPresence(input: RecordPresenceInput, now: number = D
   try {
     if (!input.userId || !input.app) return;
     // Minutter under "Vis som rolle" er demo, ikke brug.
-    if (await viewAsRoleForUser(input.userId)) return;
+    if (await viewAsRoleForUser(input.userId, input.sessionId)) return;
     const day = danishDay(now);
     const org = input.organizationId ?? "";
     const at = new Date(now);
@@ -102,19 +115,28 @@ export async function getAppStats(
   const ev = await db.all<Row>(sql`
     select user_id, app, count(*) as actions,
       group_concat(distinct action) as distinct_actions,
-      min(created_at) as first_at, max(created_at) as last_at,
-      count(distinct date(created_at / 1000, 'unixepoch', 'localtime')) as days
+      min(created_at) as first_at, max(created_at) as last_at
     from activity_event
     where organization_id = ${organizationId} and outcome = 'success'${userFilter}${notViewAs}
     group by user_id, app`);
   const pr = await db.all<Row>(sql`
-    select user_id, app, sum(minutes) as minutes, count(*) as days,
+    select user_id, app, sum(minutes) as minutes,
       min(first_seen_at) as first_at, max(last_seen_at) as last_at
     from activity_presence
     where organization_id = ${organizationId}${userFilter}
     group by user_id, app`);
+  // Aktive dage: forskellige danske datoer med en handling eller tilstedeværelse (en dag med begge er én).
+  const dayRows = await db.all<Row>(sql`
+    select user_id, app, count(*) as days from (
+      select user_id, app, ${eventDay} as day from activity_event
+      where organization_id = ${organizationId} and outcome = 'success'${userFilter}${notViewAs}
+      union
+      select user_id, app, day from activity_presence
+      where organization_id = ${organizationId}${userFilter}
+    ) group by user_id, app`);
   const map = new Map<string, UserAppStats & { userId: string }>();
   const key = (u: unknown, a: unknown) => `${u}\u0000${a}`;
+  const days = new Map(dayRows.map((r) => [key(r.user_id, r.app), Number(r.days)]));
   for (const r of ev) {
     map.set(key(r.user_id, r.app), {
       userId: String(r.user_id),
@@ -122,7 +144,7 @@ export async function getAppStats(
       actions: Number(r.actions),
       distinctActions: String(r.distinct_actions ?? "").split(",").filter(Boolean),
       minutes: 0,
-      activeDays: Number(r.days),
+      activeDays: days.get(key(r.user_id, r.app)) ?? 0,
       firstAt: num(r.first_at),
       lastAt: num(r.last_at),
     });
@@ -134,8 +156,6 @@ export async function getAppStats(
     const last = num(r.last_at);
     if (cur) {
       cur.minutes = Number(r.minutes);
-      // Dage er et overslag: max af de to kilder (præcis union kræver dagsliste).
-      cur.activeDays = Math.max(cur.activeDays, Number(r.days));
       cur.firstAt = Math.min(cur.firstAt ?? Infinity, first ?? Infinity);
       cur.lastAt = Math.max(cur.lastAt ?? 0, last ?? 0) || null;
     } else {
@@ -145,7 +165,7 @@ export async function getAppStats(
         actions: 0,
         distinctActions: [],
         minutes: Number(r.minutes),
-        activeDays: Number(r.days),
+        activeDays: days.get(k) ?? 0,
         firstAt: first,
         lastAt: last,
       });
@@ -211,7 +231,7 @@ export async function activityByDay(
   const since = Date.now() - days * 86_400_000;
   const userFilter = userId ? sql` and user_id = ${userId}` : sql``;
   const rows = await db.all<Row>(sql`
-    select date(created_at / 1000, 'unixepoch', 'localtime') as day, count(*) as actions
+    select ${eventDay} as day, count(*) as actions
     from activity_event
     where organization_id = ${organizationId} and created_at >= ${since}${userFilter}${notViewAs}
     group by day order by day`);
